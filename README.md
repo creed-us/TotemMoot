@@ -22,23 +22,6 @@ Type `/moot` to open the window.
 
 Please open an issue with your version (`/moot status`), what you did and what happened. If there was a Lua error, include its text.
 
-## Working on it
-
-You need Lua 5.1 ([Lua for Windows](https://github.com/rjpcomputing/luaforwindows)).
-
-| To | Run from this folder |
-|---|---|
-| Run the tests | `& 'C:\Program Files (x86)\Lua\5.1\lua.exe' tests/run_tests.lua` |
-| Export to the game | `.\tools\Deploy.ps1` |
-| Export with the in-game test addon | `.\tools\Deploy.ps1 -Probe` |
-| Remove the test addon | `.\tools\Deploy.ps1 -RemoveProbe` |
-
-If Windows blocks the script, use `powershell -ExecutionPolicy Bypass -File .\tools\Deploy.ps1`.
-
-After exporting, type `/reload` in game. Restart the game instead if a file was added or the TOC changed.
-
-[docs/DESIGN.md](docs/DESIGN.md) explains how the addon works and why.
-
 ## License
 
 [MIT](LICENSE)
