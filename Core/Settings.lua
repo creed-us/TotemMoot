@@ -19,6 +19,7 @@ Settings.DEFAULT_OPTIONS = {
 	shiftOwnChoice = false, -- shift-click a slot on the raid board to set Own choice
 	announceChanges = true, -- a line of chat when someone changes our totems
 	minimapButton = false,
+	minimapTab = "last", -- the tab it opens; see Options.CHOICES
 }
 
 local ACCOUNT_DEFAULTS = {

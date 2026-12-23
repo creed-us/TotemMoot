@@ -43,9 +43,14 @@ ns.L = setmetatable({
 	OPTION_shiftOwnChoice = "Shift-click a slot for Own choice",
 	OPTION_announceChanges = "Tell me in chat when my totems change",
 	OPTION_minimapButton = "Show minimap button",
+	OPTION_minimapTab = "Minimap button opens",
+	CHOICE_last = "Last used tab",
+	CHOICE_board = "Raid Board",
+	CHOICE_macros = "My Macros",
+	CHOICE_macros_other = "My Macros (shamans only)",
 	OPTIONS_WINDOW = "Totems and macros",
 	OPTIONS_WINDOW_BUTTON = "Open Totem Moot",
-	TIP_MINIMAP = "Click to open. Drag to move.",
+	TIP_MINIMAP = "Click to open. Right-click to choose the tab. Drag to move.",
 
 	-- Raid board
 	BOARD_INTRO = "Click a totem to change it. The leader and assistants can change everyone's. Each shaman can change their own.",

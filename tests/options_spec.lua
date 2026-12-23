@@ -9,7 +9,7 @@ local function Start(saved, class)
 	TotemMootDB = saved
 	local ns = c:Load("TotemMoot", client.TocFiles("TotemMoot.toc"))
 	c:Fire("ADDON_LOADED", "TotemMoot")
-	TotemMootMinimapButton = nil
+	TotemMootMinimapButton, TotemMootFrame = nil, nil
 	c:Fire("PLAYER_LOGIN")
 	return c, ns, c.optionsPage
 end
@@ -25,7 +25,7 @@ function TestOptions:testThePageHasEveryOption()
 		lu.assertEquals(setting.default, default)
 		lu.assertEquals(setting:GetValue(), default)
 	end
-	lu.assertEquals(#page.checkboxes, count)
+	lu.assertEquals(#page.checkboxes + #page.dropdowns, count)
 	lu.assertEquals(#ns.Options.LIST, count)
 end
 
@@ -140,4 +140,61 @@ function TestOptions:testTheButtonFollowsTheEdgeOfRoundAndSquareMaps()
 	x, y = ns.MinimapButton.Offset(180, 100, 80, false)
 	lu.assertAlmostEquals(x, -105, 0.001)
 	lu.assertAlmostEquals(y, 0, 0.001)
+end
+
+local function ClickMinimap(mouseButton)
+	TotemMootMinimapButton.scripts.OnClick(TotemMootMinimapButton, mouseButton)
+end
+
+--- Picks from the button's right-click menu. Returns the labels, with the chosen one marked.
+local function ChooseTab(c, label)
+	ClickMinimap("RightButton")
+	local labels = {}
+	for _, option in ipairs(c.menu.options) do
+		if option.label == label then option.pick() end
+		labels[#labels + 1] = option.label .. (option.selected and "*" or "")
+	end
+	return labels
+end
+
+function TestOptions:testRightClickChoosesWhichTabTheButtonOpens()
+	local c, ns, page = Start({ options = { minimapButton = true } })
+	lu.assertEquals(ChooseTab(c, "Raid Board"), { "Last used tab*", "Raid Board", "My Macros" })
+	lu.assertNil(TotemMootFrame, "choosing doesn't open the window")
+	lu.assertEquals(page.settings.TOTEMMOOT_MINIMAPTAB:GetValue(), "board")
+
+	ClickMinimap("LeftButton")
+	lu.assertEquals(TotemMootFrame.current, 1, "although a shaman alone would start on macros")
+	ClickMinimap("LeftButton")
+	lu.assertFalse(TotemMootFrame:IsVisible())
+
+	page.settings.TOTEMMOOT_MINIMAPTAB:SetValue("macros")
+	lu.assertEquals(ChooseTab(c), { "Last used tab", "Raid Board", "My Macros*" })
+	ClickMinimap("LeftButton")
+	lu.assertEquals(TotemMootFrame.current, 2)
+	ClickMinimap("LeftButton")
+
+	ChooseTab(c, "Last used tab")
+	ns.Window.ShowBoard()
+	ClickMinimap("LeftButton")
+	ClickMinimap("LeftButton")
+	lu.assertEquals(TotemMootFrame.current, 1, "stays where it was")
+end
+
+function TestOptions:testOtherClassesFallBackToTheRaidBoard()
+	local c = Start({ options = { minimapButton = true, minimapTab = "macros" } }, "WARRIOR")
+	lu.assertEquals(ChooseTab(c), { "Last used tab", "Raid Board", "My Macros (shamans only)*" })
+	ClickMinimap("LeftButton")
+	lu.assertTrue(TotemMootFrame:IsVisible())
+	lu.assertEquals(TotemMootFrame.current, 1)
+end
+
+function TestOptions:testTheGearMenuHasTheChoicesToo()
+	local _, ns = Start()
+	ns.Window.ShowBoard()
+	local gear = TotemMootFrame.tabs[1].panel.options
+	gear:GenerateMenu()
+	local choices = gear.submenus["Minimap button opens"].options
+	choices[3].pick()
+	lu.assertEquals(ns.Options.Get("minimapTab"), "macros")
 end

@@ -1,6 +1,7 @@
 local _, ns = ...
 
---- The minimap button. Off by default.
+--- The minimap button. Off by default. Left-click opens the window on the tab the player
+-- chose, and right-click is where they choose it.
 --
 -- Addons that gather minimap buttons, such as EllesmereUI, look for them at login. So ours
 -- is always created then, hidden if it's off. Those addons also move buttons into their own
@@ -60,6 +61,14 @@ local function StopDragging(self)
 	self:UnlockHighlight()
 end
 
+local function OpenMenu()
+	GameTooltip:Hide()
+	MenuUtil.CreateContextMenu(button, function(_, root)
+		root:CreateTitle(L.OPTION_minimapTab)
+		Options.AddChoices(root, "minimapTab")
+	end)
+end
+
 local function Create()
 	button = CreateFrame("Button", "TotemMootMinimapButton", Minimap)
 	button:SetSize(31, 31)
@@ -81,8 +90,13 @@ local function Create()
 	border:SetSize(50, 50)
 	border:SetPoint("TOPLEFT")
 
-	button:SetScript("OnClick", function()
-		ns.Window.Toggle()
+	button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	button:SetScript("OnClick", function(_, mouseButton)
+		if mouseButton == "RightButton" then
+			OpenMenu()
+		else
+			ns.Window.Toggle(Options.Get("minimapTab"))
+		end
 	end)
 	Widgets.SetTooltip(button, function()
 		GameTooltip:SetText(L.WINDOW_TITLE, 1, 1, 1)

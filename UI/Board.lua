@@ -360,11 +360,7 @@ end
 local function BuildOptionsMenu(_, root)
 	root:CreateTitle(L.OPTIONS)
 	for _, option in ipairs(Options.LIST) do
-		root:CreateCheckbox(L["OPTION_" .. option], function()
-			return Options.Get(option)
-		end, function()
-			Options.Set(option, not Options.Get(option))
-		end)
+		Options.AddToMenu(root, option)
 	end
 end
 

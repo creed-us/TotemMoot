@@ -10,6 +10,8 @@ ns.Window = Window
 
 local L = ns.L
 
+local TAB_INDEX = { board = 1, macros = 2 }
+
 local window
 local tabs -- array of { label, module, panel }
 
@@ -103,26 +105,28 @@ local function CreateWindow()
 	ns.Group.onChanged = Refresh
 end
 
-function Window.Toggle()
+--- Opens the window on `tab`, "board" or "macros". With anything else, or for a character
+-- without that tab, it opens on whichever was last used.
+function Window.Open(tab)
 	if not window then
 		CreateWindow()
 	end
-	window:SetShown(not window:IsShown())
-end
-
---- Opens the window on whichever tab was last used.
-function Window.Open()
-	if not window then
-		CreateWindow()
+	local index = TAB_INDEX[tab]
+	if index and tabs[index] then
+		SelectTab(index)
 	end
 	window:Show()
 end
 
---- Opens the window on the raid board.
+--- Closes the window, or opens it as Window.Open does.
+function Window.Toggle(tab)
+	if window and window:IsShown() then
+		window:Hide()
+	else
+		Window.Open(tab)
+	end
+end
+
 function Window.ShowBoard()
-	if not window then
-		CreateWindow()
-	end
-	SelectTab(1)
-	window:Show()
+	Window.Open("board")
 end

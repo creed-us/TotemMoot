@@ -92,6 +92,14 @@ function M.NewWidget(parent)
 		self.options, self.titles = {}, {}
 		self.generator(self, {
 			CreateTitle = function(_, text) table.insert(self.titles, text) end,
+			CreateButton = function(_, label)
+				local submenu = M.NewWidget()
+				self.submenus = self.submenus or {}
+				self.submenus[label] = submenu
+				local root
+				submenu:SetupMenu(function(_, inner) root = inner end)
+				return root
+			end,
 			CreateCheckbox = function(_, label, isSelected, select, data)
 				table.insert(self.options, {
 					label = label,
@@ -253,9 +261,9 @@ function M.New()
 		return { text = buttonText, click = click }
 	end
 	Settings = {
-		VarType = { Boolean = "boolean" },
+		VarType = { Boolean = "boolean", String = "string" },
 		RegisterVerticalLayoutCategory = function(name)
-			local page = { name = name, buttons = {}, settings = {}, checkboxes = {} }
+			local page = { name = name, buttons = {}, settings = {}, checkboxes = {}, dropdowns = {} }
 			return page, { AddInitializer = function(_, initializer)
 				table.insert(page.buttons, initializer)
 			end }
@@ -274,6 +282,19 @@ function M.New()
 			return setting
 		end,
 		CreateCheckbox = function(page, setting) table.insert(page.checkboxes, setting) end,
+		CreateDropdown = function(page, setting, options)
+			table.insert(page.dropdowns, { setting = setting, options = options() })
+		end,
+		CreateControlTextContainer = function()
+			local data = {}
+			return {
+				Add = function(_, value, label)
+					assert(value ~= nil and type(label) == "string")
+					data[#data + 1] = { value = value, label = label }
+				end,
+				GetData = function() return data end,
+			}
+		end,
 		RegisterAddOnCategory = function(page) client.optionsPage = page end,
 	}
 
