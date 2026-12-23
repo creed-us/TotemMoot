@@ -72,7 +72,7 @@ The rules for rank changes and lost messages are at the top of `Sync/Group.lua`.
 
 ## Open questions
 
-1. Do two shamans' Healing Stream or Mana Spring Totems add up, and do they reach the raid or only the group?
+1. Does a second Healing Stream or Mana Spring Totem really add nothing? Classic and the spell data say so, but it hasn't been measured in Forever.
 2. When exactly are addon messages locked in dungeons, raids and PvP?
 
 [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md) says how to answer them.

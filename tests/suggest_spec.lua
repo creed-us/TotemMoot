@@ -109,6 +109,16 @@ function TestSuggest:testPrefersAnEmptySlotThenASpareCopyThenAPick()
 	lu.assertNotStrContains(changes, "grounding>")
 end
 
+function TestSuggest:testASecondManaSpringInTheGroupIsSpare()
+	local changes = Fill(self, WILD_KING, {
+		{ 1, water = "healingstream" }, { 1, water = "manaspring" }, { 1, water = "manaspring" } })
+	lu.assertStrContains(changes, "manaspring>poisoncleansing")
+	lu.assertNotStrContains(changes, "healingstream>", "not someone's own pick")
+
+	changes = Fill(self, WILD_KING, { { 1, water = "healingstream" }, { 1, water = "manaspring" } })
+	lu.assertStrContains(changes, "healingstream>poisoncleansing", "one Mana Spring is worth keeping")
+end
+
 function TestSuggest:testLeavesOwnChoiceAlone()
 	local changes, unmet = Fill(self, BANDALAR, { { 1, air = "" } })
 	lu.assertNotStrContains(changes, "natureresist", "not even for a counter")

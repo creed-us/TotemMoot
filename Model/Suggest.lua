@@ -12,7 +12,7 @@ local _, ns = ...
 -- What we change, in order of preference:
 --   1. nothing: a shaman who already has the totem keeps it
 --   2. an empty slot, or one whose totem does nothing useful (unlearned, to be avoided)
---   3. a second copy of a raid-wide totem that one shaman already covers
+--   3. a second copy of a buff that another shaman already covers
 --   4. a totem someone picked that this encounter doesn't call for, only to counter the boss
 --   5. a totem that is good on any encounter, only to counter the boss
 
@@ -82,12 +82,11 @@ local function Match(needs, shamans, unwanted, context)
 		elseif not current or unwanted[current] or not HasLearned(shaman, current, known) then
 			return EMPTY
 		elseif wanted[current] then
-			local isSpare = false
-			if Totems.byKey[current].reach == "raid" then
-				for _, other in ipairs(shamans) do
-					isSpare = isSpare or other ~= shaman and HasLearned(other, current, known)
-						and plan:Totem(other.name, need.element) == current
-				end
+			local isSpare, totem = false, Totems.byKey[current]
+			for _, other in ipairs(totem.shared and shamans or {}) do
+				isSpare = isSpare or other ~= shaman and HasLearned(other, current, known)
+					and (totem.reach == "raid" or other.group == shaman.group)
+					and plan:Totem(other.name, need.element) == current
 			end
 			-- Matching works out who really keeps it. This only sets who is asked first.
 			return isSpare and SPARE or USEFUL

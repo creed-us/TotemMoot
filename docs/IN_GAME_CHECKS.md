@@ -30,7 +30,7 @@ For buff reach, have everyone stand together, out of combat, with no totems down
 3. Type `/mootprobe after` and the totem's name, for example `/mootprobe after mana`.
 4. Remove the totem, wait for the buff to fade, and repeat from step 1 for the next one.
 
-It prints how many players in each group gained the buff. Only Mana Spring and Healing Stream still need this; the game's tooltips answered the rest.
+It prints how many players in each group gained the buff. The game's tooltips and spell data have already answered this for every totem.
 
 ## With a second shaman in your group
 

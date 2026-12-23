@@ -86,13 +86,26 @@ function TestPlan:testDuplicateBuff()
 end
 
 function TestPlan:testRaidWideBuffsClashAcrossGroupsAndGroupBuffsDoNot()
-	local expected = { windfury = 2, graceofair = 2, strength = 2, flametongue = 2, stoneskin = 0, windwall = 0 }
+	local expected = { windfury = 2, graceofair = 2, strength = 2, flametongue = 2, stoneskin = 0, windwall = 0,
+		manaspring = 0, healingstream = 0 }
 	for key, problems in pairs(expected) do
 		self.plan = self.ns.Assignments.New()
 		local element = self.ns.Totems.byKey[key].element
 		local _, count = Problems(self, { { group = 1, [element] = key }, { group = 5, [element] = key } })
 		lu.assertEquals(count, problems, key)
 	end
+end
+
+function TestPlan:testAGroupWantsOneManaSpringAndOneHealingStream()
+	for _, key in ipairs({ "manaspring", "healingstream" }) do
+		self.plan = self.ns.Assignments.New()
+		local found, count = Problems(self, { { group = 1, water = key }, { group = 1, water = key } })
+		lu.assertEquals(count, 2, key)
+		lu.assertEquals(found["Shaman 1"].water, { kind = "duplicate", other = "Shaman 2", totem = key })
+	end
+	self.plan = self.ns.Assignments.New()
+	local _, count = Problems(self, { { group = 1, water = "manaspring" }, { group = 1, water = "healingstream" } })
+	lu.assertEquals(count, 0, "one of each")
 end
 
 function TestPlan:testTotemsWorthDoublingNeverWarn()

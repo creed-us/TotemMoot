@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-beta2
+
+- Right-click the minimap button to choose which tab it opens: the last one used, Raid Board or My Macros. This is also in the options.
+- Two Mana Spring or two Healing Stream Totems in one group now give a warning, because they don't stack. One of each is fine.
+- Fill gaps replaces a doubled Mana Spring before it touches a totem someone picked.
+
 ## 1.0.0-beta1
 
 First public beta.

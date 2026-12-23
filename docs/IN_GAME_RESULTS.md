@@ -47,13 +47,25 @@ The first rank identifies a totem on any character. The highest rank is what the
 
 From the game's own tooltips, recorded on the same day. All are within 30 yards.
 
+The tooltips of Mana Spring and Healing Stream say "group members", which could mean either. The spell data settles it (build 1.60.1.71619, from wago.tools): both use the group-only area effect (35), like Stoneskin and Windwall, while the raid-wide totems use the raid one (65).
+
 | Reach | Totems |
 |---|---|
 | Raid ("party or raid members") | Windfury, Grace of Air, Strength of Earth, Flametongue, Fire, Frost and Nature Resistance |
 | Group ("party members") | Stoneskin, Windwall, Tremor, Grounding, Poison Cleansing, Disease Cleansing |
-| Unclear ("group members") | Mana Spring, Healing Stream |
+| Group ("group members") | Mana Spring, Healing Stream |
+
+## Do two copies of Mana Spring or Healing Stream add up?
+
+The addon says no for both. This wasn't measured in Forever, but the evidence agrees:
+
+- **Healing Stream:** in Classic, [four totems in one group healed for 6 every 2 seconds, not 24](https://us.forums.blizzard.com/en/wow/t/healing-stream-not-stacking/320214).
+- **Mana Spring:** in Classic, [a group of four shamans checked and it didn't stack](https://us.forums.blizzard.com/en/wow/t/what-tank-for-dungeon-grind/983548/12). No source with a test says otherwise.
+- **Same spells:** Forever builds both the way Classic Era 1.15.9 does, as one group aura.
+
+Some sources say Healing Stream does stack. In Wrath it was rebuilt to send out separate heals and marked to stack per shaman, which Forever's version isn't.
 
 ## Still open
 
-- **Mana Spring and Healing Stream**: whether they reach the raid, and whether two copies add up. Needs a second shaman.
+- **Mana Spring and Healing Stream**: confirming in Forever that two copies don't add up. Needs a second shaman.
 - **Message lock** in dungeons, raids, boss fights and PvP. Records itself while the test addon is on.

@@ -13,11 +13,10 @@ local _, ns = ...
 --             Missing for totems that act on enemies or only on the shaman
 --   excludes  the two buffs replace each other, so only the last one placed works
 --
--- `reach` comes from the game's own tooltips (docs/IN_GAME_RESULTS.md). Mana Spring and
--- Healing Stream say "group members", taken here as group-only. Blizzard's beta
--- notes of 2026-10-15 let Grace of Air combine with Windfury and Flametongue, and kept those
--- two exclusive. Healing Stream and Mana Spring aren't marked as shared, because whether two
--- copies add up is still to be tested.
+-- `reach` comes from the game's own tooltips and spell data. A group can have one Mana Spring
+-- and one Healing Stream, but a second copy of either adds nothing. The evidence for both is in
+-- docs/IN_GAME_RESULTS.md. Blizzard's beta notes of 2026-10-15 let Grace of Air combine with
+-- Windfury and Flametongue, and kept those two exclusive.
 
 local Totems = {}
 ns.Totems = Totems
@@ -40,8 +39,8 @@ local LIST = {
 	{ key = "flametongue", element = "fire", spell = 8227, shared = true, reach = "raid" },
 	{ key = "frostresist", element = "fire", spell = 8181, shared = true, reach = "raid" },
 
-	{ key = "healingstream", element = "water", spell = 5394, reach = "group" },
-	{ key = "manaspring", element = "water", spell = 5675, reach = "group" },
+	{ key = "healingstream", element = "water", spell = 5394, shared = true, reach = "group" },
+	{ key = "manaspring", element = "water", spell = 5675, shared = true, reach = "group" },
 	{ key = "fireresist", element = "water", spell = 8184, shared = true, reach = "raid" },
 	{ key = "poisoncleansing", element = "water", spell = 8166, reach = "group" },
 	{ key = "diseasecleansing", element = "water", spell = 8170, reach = "group" },
