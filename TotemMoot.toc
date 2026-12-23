@@ -9,6 +9,7 @@
 ## SavedVariables: TotemMootDB
 ## SavedVariablesPerCharacter: TotemMootCharDB
 ## AddonCompartmentFunc: TotemMoot_OnAddonCompartmentClick
+## X-Curse-Project-ID: 1895975
 
 Locales\enUS.lua
 Core\Events.lua
