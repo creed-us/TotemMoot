@@ -1,15 +1,16 @@
 local _, ns = ...
 
---- User-facing text. A missing key returns its own name, so a typo shows up on screen
--- instead of raising an error.
+--- Text shown to the player. A missing key returns its own name, so a typo is visible in game
+-- and doesn't raise an error.
 ns.L = setmetatable({
 	-- Chat
 	STATUS_VERSION = "Version %s",
+	UPDATE_AVAILABLE = "Version %s is available.",
 	STATUS_GROUP_SOLO = "Not in a group.",
 	STATUS_GROUP_SMALL = "In a group.",
 	STATUS_GROUP_RAID = "In a raid.",
-	STATUS_ROLE_SHAMAN = "Shaman: type /moot to choose what may be managed on this character.",
-	STATUS_ROLE_OTHER = "Not a shaman: you can use the raid board, and nothing on this character is changed.",
+	STATUS_ROLE_SHAMAN = "You're a shaman. Type /moot and open My Macros to choose which macros and Call to manage.",
+	STATUS_ROLE_OTHER = "You're not a shaman. You can use the raid board, but My Macros is for shamans only.",
 	COMMAND_HELP = "Commands: /moot opens the window, /moot test shows an example raid, /moot status shows status, /moot help shows this list.",
 	COMMAND_UNKNOWN = "Unknown command \"%s\".",
 
@@ -27,33 +28,78 @@ ns.L = setmetatable({
 
 	-- Window
 	WINDOW_TITLE = "Totem Moot",
+	UPDATE_SHORT = "Update: %s",
 	TAB_BOARD = "Raid Board",
 	TAB_MACROS = "My Macros",
+
+	-- Key bindings (Options > Keybindings)
+	BINDING_TOGGLE = "Open or close the window",
 
 	-- Totem menus
 	EFFECT_raid = "Raid",
 	EFFECT_group = "Group",
 	EFFECT_other = "Damage & Utility",
 
-	-- Options: the raid board's gear menu, and our page in the game's options
+	-- Options (raid board gear menu and Options > AddOns)
 	OPTIONS = "Options",
-	OPTION_groupByEffect = "Group totems by effect",
-	OPTION_hideUnlearned = "Hide totems the shaman hasn't learned",
-	OPTION_totemsByGroup = "Show group-only recommendations beside each group",
-	OPTION_shiftOwnChoice = "Shift-click a slot for Own choice",
-	OPTION_announceChanges = "Tell me in chat when my totems change",
-	OPTION_minimapButton = "Show minimap button",
-	OPTION_minimapTab = "Minimap button opens",
-	CHOICE_last = "Last used tab",
+	-- The options page cuts off names longer than about 30 characters.
+	SECTION_board = "Raid Board",
+	OPTION_groupByEffect = "Group Totems by Effect",
+	TIP_OPTION_groupByEffect = "Divides totem menus into Raid, Group, and Damage & Utility.",
+	OPTION_hideUnlearned = "Hide Unlearned Totems",
+	TIP_OPTION_hideUnlearned = "Leaves totems the shaman hasn't learned out of the menus.",
+	OPTION_totemsByGroup = "Recommendations by Group",
+	TIP_OPTION_totemsByGroup = "Shows recommended totems that only affect one group beside that group's name.",
+	OPTION_shiftOwnChoice = "Shift-Click for Own Choice",
+	TIP_OPTION_shiftOwnChoice = "Shift-click a slot on the raid board to let the shaman decide.",
+
+	SECTION_encounters = "Encounters",
+	OPTION_selectHovered = "Select Boss on Mouseover",
+	TIP_OPTION_selectHovered = "Selects a boss on the raid board when you point at it out of combat. Only for the leader and assistants.",
+	OPTION_selectNext = "Select Next Boss After Kill",
+	TIP_OPTION_selectNext = "When the selected boss dies, selects the next one in the zone that is still alive.",
+	OPTION_readyCheck = "Ready Check Reminder",
+	TIP_OPTION_readyCheck = "Lists missing totems above the ready check window.\n\nBasic: Windfury (or Flametongue), Grace of Air and Strength of Earth.\n\nAll Recommended: also Mana Spring and the totems that counter the selected boss.",
+	CHOICE_off = "Off",
+	CHOICE_essentials = "Basic",
+	CHOICE_all = "All Recommended",
+
+	SECTION_assignments = "My Assignments",
+	OPTION_announceChanges = "New Assignment Notification",
+	TIP_OPTION_announceChanges = "Shows a message in your chat window when someone changes your totems.",
+	OPTION_ignoreQueued = "Ignore in Battlegrounds",
+	TIP_OPTION_ignoreQueued = "Your macros and Call use your own totems in battlegrounds.",
+	OPTION_followInRaid = "Follow in Raids",
+	TIP_OPTION_followInRaid = "Whose assignments this character's macros and Call use in raids. Anyone who matches a ticked entry is followed.\n\nGuild Members, Friends and Trusted can also change your totems without being the leader or an assistant. You can edit the Trusted list from the options.",
+	OPTION_trustedList = "Trusted Players and Guilds",
+	TIP_OPTION_trustedList = "Players and guilds who can change your totems without being the leader or an assistant. All your characters share this list.",
+	OPTION_followInGroup = "Follow in Groups",
+	TIP_OPTION_followInGroup = "Whose assignments this character's macros and Call use in a group that isn't a raid. Anyone who matches a ticked entry is followed.\n\nGuild Members, Friends and Trusted can also change your totems without being the leader. You can edit the Trusted list from the options.",
+	CHOICE_leader = "Leader",
+	CHOICE_assistants = "Assistants",
+	CHOICE_guild = "Guild Members",
+	CHOICE_friends = "Friends",
+	CHOICE_trusted = "Trusted",
+	CHOICE_everyone = "All",
+	CHECKLIST_NONE = "Nobody",
+
+	SECTION_window = "Window",
+	OPTION_rememberPosition = "Remember Window Position",
+	TIP_OPTION_rememberPosition = "Opens the window where you last left it.",
+	OPTION_minimapButton = "Show Minimap Button",
+	TIP_OPTION_minimapButton = "The icon turns red when a basic totem is missing or the raid board has warnings.",
+	OPTION_minimapTab = "Minimap Button Opens",
+	TIP_OPTION_minimapTab = "The tab that opens when you click the minimap button.",
+	CHOICE_last = "Last Used Tab",
 	CHOICE_board = "Raid Board",
 	CHOICE_macros = "My Macros",
-	CHOICE_macros_other = "My Macros (shamans only)",
-	OPTIONS_WINDOW = "Totems and macros",
+	CHOICE_macros_other = "My Macros (Shamans Only)",
+	OPTIONS_WINDOW = "Totems and Macros",
 	OPTIONS_WINDOW_BUTTON = "Open Totem Moot",
-	TIP_MINIMAP = "Click to open. Right-click to choose the tab. Drag to move.",
+	TIP_MINIMAP = "Click to open. Right-click for a menu. Drag to move.",
 
 	-- Raid board
-	BOARD_INTRO = "Click a totem to change it. The leader and assistants can change everyone's. Each shaman can change their own.",
+	BOARD_INTRO = "Click a totem to change it. The leader and assistants can change everyone's. Shamans can change their own and choose who else can.",
 	BOARD_SOLO = "You're not in a group. Join one to plan totems together, or look at an example.",
 	BOARD_NO_SHAMANS = "There are no shamans in this group.",
 	BOARD_PREVIEW = "This is an example raid. Nothing here is shared, saved or used for your macros.",
@@ -65,18 +111,22 @@ ns.L = setmetatable({
 	RANK_ASSISTANT = "Assistant",
 	NOTE_NO_ADDON = "No addon",
 	NOTE_OFFLINE = "Offline",
+	NOTE_IGNORES = "Not following",
+	NOTE_OLDER = "Older version",
+	NOTE_INCOMPATIBLE = "Can't sync",
 	MENU_TITLE = "%s: %s",
 	MENU_UNKNOWN = "%s |cff999999(not learned)|r",
-	TOTEM_NAME_ENDING = " Totem$", -- removed from names on the board to save space
+	TOTEM_NAME_ENDING = " Totem$", -- removed from totem names on the board to save space
 	CREDIT = "%s at %s",
 	LATEST = "Last change: %s, %s: %s, by %s",
 	CLASHES_ONE = "1 warning",
 	CLASHES = "%d warnings",
-	-- Encounters, above the raid board
+	-- Encounter list and recommendations
 	ENCOUNTER_PICK = "Choose an encounter",
 	ENCOUNTER_CLEAR = "None",
 	ENCOUNTER_HERE = "%s |cff999999(current zone)|r",
 	ENCOUNTER_NO_MATCH = "No matches",
+	ENCOUNTER_KILLED = "Killed this reset",
 	OR = " or ",
 	COUNTER_removes = "Removes %s",
 	COUNTER_reduces = "Reduces %s",
@@ -113,23 +163,64 @@ ns.L = setmetatable({
 
 	SHARING_blocked = "The game is blocking addon messages for now. Changes will be shared when it stops.",
 	SHARING_failed = "The game refused to send your last change, so others may not see it.",
+	UNANSWERED = "%s didn't accept your last change.",
 	TIP_CELL = "%s, %s",
 	TIP_OWN_CHOICE = "The shaman decides. Fill gaps leaves this alone.",
 	TIP_NOT_SET = "Nobody has decided yet.",
+	TIP_IGNORES_off = "Not following group assignments, so their macros won't use this.",
+	TIP_IGNORES_refused = "Doesn't follow assignments from this player, so their macros won't use this.",
+	IGNORING_off = "You're not following group assignments.",
+	IGNORING_paused = "You've paused assignments.",
+	IGNORING_queued = "You ignore assignments in battlegrounds.",
+	IGNORING_refused = "Your options don't include this player.",
+	TIP_IGNORED = "Your macros won't use this.",
+	TIP_OLDER = "Has an older version of Totem Moot (%s).",
+	TIP_INCOMPATIBLE = "This version of Totem Moot can't exchange assignments with yours. Use the same version.",
 	TIP_CHANGED_BY = "Changed by %s",
 	TIP_CLICK = "Click to change.",
 	TIP_SHIFT_CLICK = "Shift-click for Own choice.",
-	TIP_LOCKED = "Only the leader, assistants and this shaman can change it.",
+	TIP_LOCKED = "Only the leader, assistants, this shaman and players they allow can change it.",
 	PROBLEM_duplicate = "Already covered by %s. Choose another.",
 	PROBLEM_exclusive = "Overwrites %s's %s. Use only one.",
 	PROBLEM_avoid = "Bad on %s. Choose another.",
 	PROBLEM_unknown = "Not learned. Choose another.",
 
+	-- Problems, on the minimap button and in the ready check reminder
+	MISSING_ESSENTIALS = "Missing basic totems:",
+	MISSING_FOR = "Missing for %s:",
+	MISSING = "Missing totems:",
+	WARNINGS_ONE = "1 warning on the raid board",
+	WARNINGS = "%d warnings on the raid board",
+
+	-- Trusted players and guilds
+	TRUSTED_EDIT = "Edit List",
+	TRUSTED_INTRO = "They can change your totems without being the leader or an assistant. All your characters share this list.",
+	TRUSTED_HINT = "Player or guild name",
+	TRUSTED_ADD_PLAYER = "Add Player",
+	TRUSTED_ADD_GUILD = "Add Guild",
+	TRUSTED_FROM_GROUP = "From Group",
+	TRUSTED_REMOVE = "Remove",
+	TRUSTED_PLAYERS = "Players",
+	TRUSTED_GUILDS = "Guilds",
+	TRUSTED_EMPTY = "Nobody has been added yet.",
+	TRUSTED_SOLO = "You're not in a group",
+	TRUSTED_NEED_SURNAME = "Enter the player's first name and surname.",
+
+	-- Ready check reminder
+	READY_WAITING = "Your macros are still waiting to be updated",
+	READY_CLICK = "Click to open the raid board.",
+
 	-- My Macros
 	ASSIGNED = "%s assigned %s.",
-	FOLLOW_LABEL = "Follow group assignments",
-	TIP_FOLLOW = "In a group, the totems given to you on the raid board are used for the macros and Call you ticked here. Where nothing is assigned, your own choice is used. Untick to always use your own.",
-	INTRO = "Choose your totems, then tick only what you want Totem Moot to manage. It never touches your other macros or Calls.",
+	TIP_DIFFERS = "Your macros use it instead of %s.",
+	TIP_DIFFERS_IGNORED = "Your macros use %s.",
+	INTRO = "Choose your totems, then tick what you want Totem Moot to manage. Your other macros and Calls aren't changed.",
+	PAUSE = "Pause Assignments",
+	RESUME = "Resume Assignments",
+	TIP_PAUSE = "Your macros and Call use your own totems until you resume. The raid board shows others that you aren't following.",
+	TIP_RESUME = "Your macros and Call use your assignments again.",
+	PAUSED = "Assignments are paused.",
+	PAUSED_USES_OWN = "Assignments are paused. Your macros use your own totems.",
 	HEADER_TOTEM = "Totem Preference",
 	HEADER_MACRO = "Own macro",
 	HEADER_SEQUENCE = "In sequence",
@@ -145,7 +236,7 @@ ns.L = setmetatable({
 	["target/combat/15"] = "New target, combat or 15 seconds",
 
 	-- Tooltips
-	TIP_ORDER_USE = "The order is used by the sequence macro. A Call drops all four totems at once, so order makes no difference there.",
+	TIP_ORDER_USE = "The sequence macro casts in this order. A Call drops all four totems at once, so the order doesn't affect it.",
 	TIP_MOVE_UP = "Move up",
 	TIP_MOVE_DOWN = "Move down",
 	TIP_MANAGE_TITLE = "Manage \"%s\"",

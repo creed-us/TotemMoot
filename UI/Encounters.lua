@@ -1,12 +1,12 @@
 local _, ns = ...
 
---- The strip above the raid board: pick an encounter, see which of its recommended totems
--- are assigned, and click one to assign it.
+--- The encounter bar above the raid board. The player selects an encounter, and the bar shows
+-- which of its recommended totems are assigned. Clicking a totem assigns it.
 --
--- With the "totemsByGroup" option, totems that only reach the shaman's own group are shown in
--- the heading of each raid group instead. The board calls RefreshGroup for those.
+-- If the "totemsByGroup" option is on, group-only totems are shown in the heading of each raid
+-- group instead. The board calls RefreshGroup for each heading.
 --
--- The choice of encounter is only for the player's own view. It isn't shared.
+-- The selected encounter is not shared with the group.
 
 local EncounterStrip = {}
 ns.EncounterStrip = EncounterStrip
@@ -24,15 +24,16 @@ local STATE_ICON = {
 	partial = "Interface\\RaidFrame\\ReadyCheck-Waiting",
 	missing = "Interface\\RaidFrame\\ReadyCheck-NotReady",
 }
--- A missing counter stands out. The rest are quieter.
+-- Only a missing counter is shown in a strong color.
 local COUNTER_COLOR = {
 	covered = { 0.2, 0.7, 0.2, 0.3 },
 	partial = { 1, 0.7, 0.1, 0.3 },
 	missing = { 0.9, 0.15, 0.1, 0.45 },
 }
 local ALWAYS_COLOR = { 1, 1, 1, 0.08 }
-local GOOD, BAD = { 0.4, 0.9, 0.4 }, { 1, 0.3, 0.2 } -- tooltip text
+local GOOD, BAD = { 0.4, 0.9, 0.4 }, { 1, 0.3, 0.2 } -- tooltip text colors
 local AVOID_ICON = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
+local KILLED_ICON = "Interface\\RaidFrame\\ReadyCheck-NotReady"
 
 local strip
 
@@ -40,7 +41,7 @@ local function ShortName(name)
 	return Roster.ShortName(Group.Shown().roster, name)
 end
 
---- The chosen encounter, or nil.
+--- Returns the selected encounter, or nil.
 local function Selected()
 	local id = ns.Settings.account.encounter or (Group.IsPreview() and ns.Preview.ENCOUNTER)
 	return id and Encounters.byId[id]
@@ -49,20 +50,21 @@ EncounterStrip.Selected = Selected
 
 local function Select(id)
 	ns.Settings.account.encounter = id
-	strip.popup:Hide()
-	Group.NotifyChanged() -- the rows below depend on it too
+	if strip then
+		strip.popup:Hide()
+	end
+	Group.NotifyChanged() -- the board's warnings and headings depend on the encounter
 end
 
---- Picks the encounter of the boss we have targeted, if we lead the group. The board calls
--- this when it opens, so it never changes under someone who is already using it.
-function EncounterStrip.SelectTarget()
+--- Selects the encounter of a living boss, if the player is the leader or an assistant.
+local function SelectUnit(unit)
 	local roster = Group.Shown().roster
 	if Group.IsPreview() or not roster.inGroup or not Roster.IsLeading(roster, roster.me) then
 		return
 	end
-	local guid = UnitGUID("target")
-	if issecretvalue(guid) or not guid or UnitIsDead("target") then
-		return -- the game hides who a unit is at times, such as during a fight
+	local guid = UnitGUID(unit)
+	if issecretvalue(guid) or not guid or UnitIsDead(unit) then
+		return -- the client can hide a unit's identity, for example during an encounter
 	end
 	local kind, _, _, _, _, npc = strsplit("-", guid)
 	local encounter = (kind == "Creature" or kind == "Vehicle") and Encounters.byNPC[tonumber(npc)]
@@ -71,7 +73,14 @@ function EncounterStrip.SelectTarget()
 	end
 end
 
---- Advice to show beside each raid group: an array, empty when it all goes in the strip.
+--- Selects the encounter of the targeted boss. The board calls this only when it opens, so that a
+-- change of target doesn't affect a board that is in use.
+function EncounterStrip.SelectTarget()
+	SelectUnit("target")
+end
+
+--- Returns the recommendations to show in each raid group's heading. Empty if they are all shown
+-- in the encounter bar.
 function EncounterStrip.PerGroup()
 	local list = {}
 	local encounter = Selected()
@@ -89,8 +98,9 @@ end
 -- Recommended totems
 -------------------------------------------------------------------------------
 
---- Whether a chip's menu could offer this shaman: one we may edit, in the chip's raid group
--- if it has one. A totem to avoid can only be taken away.
+--- True if a chip's menu can include this shaman. The player must be allowed to edit them, and
+-- they must be in the chip's raid group, if it has one. For a totem to avoid, only shamans who
+-- have it assigned are included.
 local function IsOffered(chip, shaman)
 	local key = chip.advice.keys[1]
 	return Group.CanEdit(shaman.name) and (not chip.group or shaman.group == chip.group)
@@ -106,8 +116,8 @@ local function CanClick(chip)
 	return false
 end
 
---- One line per shaman, saying what they would give up. Those with nothing assigned for the
--- element come first.
+--- Adds one menu entry per shaman, showing the totem it would replace. Shamans with nothing
+-- assigned for the element are listed first.
 local function AddShamans(root, chip, key)
 	local group = Group.Shown()
 	local element = Totems.byKey[key].element
@@ -160,7 +170,7 @@ local function OpenAssignMenu(chip)
 	end)
 end
 
---- "Removes Bloom", or whatever this totem does here.
+--- Returns the reason for a recommendation, such as "Removes Bloom".
 local function Reason(advice)
 	if not advice.spells then
 		return L.COUNTER_always
@@ -184,7 +194,7 @@ local function BuildChipTooltip(chip)
 	GameTooltip:SetText(table.concat(names, L.OR), 1, 1, 1)
 	GameTooltip:AddLine(Reason(advice), 1, 0.82, 0, true)
 
-	-- For a totem to avoid, nobody having it is the good news.
+	-- A totem to avoid is in order when nobody has it assigned.
 	if coverage.state == "missing" then
 		local text = chip.group and L.COVERAGE_group:format(chip.group) or L.COVERAGE_missing
 		GameTooltip:AddLine(text, unpack(advice.avoid and GOOD or BAD))
@@ -227,7 +237,7 @@ local function NewChip(parent)
 	return chip
 end
 
---- Fills in a chip. `group` is the raid group it stands for, or nil for the whole raid.
+--- Updates a chip. `group` is the raid group it stands for, or nil for the whole raid.
 local function RefreshChip(chip, advice, group)
 	local shown = Group.Shown()
 	chip.advice, chip.group = advice, group
@@ -236,7 +246,7 @@ local function RefreshChip(chip, advice, group)
 		chip.coverage = Coverage.InGroup(chip.coverage, group)
 	end
 	local state = chip.coverage.state
-	-- With alternatives, show the one that was chosen.
+	-- Of several alternatives, show the one that is assigned.
 	local assigned = chip.coverage.by[1]
 	local key = assigned and assigned.key or advice.keys[1]
 
@@ -271,7 +281,8 @@ local function RefreshChips(encounter)
 	for _, advice in ipairs(encounter and Encounters.Advice(encounter) or {}) do
 		if not (perGroup and Encounters.IsPerGroup(advice)) then
 			count = count + 1
-			-- A gap between what is always good, what this boss calls for, and what to avoid.
+			-- Leave a gap between the general recommendations, the counters and the totems to
+			-- avoid.
 			if previous and (not previous.spells ~= not advice.spells or not previous.avoid ~= not advice.avoid) then
 				x = x + SECTION_GAP
 			end
@@ -286,8 +297,8 @@ local function RefreshChips(encounter)
 	HideChipsAfter(strip, count)
 end
 
---- Puts the group-only totems in a raid group's heading, a frame with a `chips` table.
--- They share the space from `left` over `width`.
+--- Shows the group-only totems in a raid group's heading. `heading` is a frame with a `chips`
+-- table. The chips start at `left` and share `width`.
 function EncounterStrip.RefreshGroup(heading, group, list, left, width)
 	local chipWidth = math.floor(width / math.max(#list, 3))
 	for index, advice in ipairs(list) do
@@ -300,14 +311,18 @@ function EncounterStrip.RefreshGroup(heading, group, list, left, width)
 end
 
 -------------------------------------------------------------------------------
--- The list to pick from
+-- Encounter list
 -------------------------------------------------------------------------------
 
 local function NewLine(parent)
 	local line = CreateFrame("Button", nil, parent)
 	line:SetSize(LIST_WIDTH - 44, LINE_HEIGHT)
+	line.killed = line:CreateTexture(nil, "ARTWORK")
+	line.killed:SetSize(12, 12)
+	line.killed:SetPoint("LEFT", 2, 0)
+	line.killed:SetTexture(KILLED_ICON)
 	line.label = line:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-	line.label:SetPoint("LEFT", 12, 0)
+	line.label:SetPoint("LEFT", 17, 0)
 	line.label:SetJustifyH("LEFT")
 	line.label:SetWordWrap(false)
 	line.icons = line:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
@@ -317,10 +332,60 @@ local function NewLine(parent)
 	line:SetScript("OnClick", function(self)
 		Select(self.id)
 	end)
+	line:SetScript("OnEnter", function(self)
+		if self.killed:IsShown() then
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(L.ENCOUNTER_KILLED)
+			GameTooltip:Show()
+		end
+	end)
+	line:SetScript("OnLeave", GameTooltip_Hide)
 	return line
 end
 
---- The zone the player is in, or nil.
+--- Returns [encounter ID] = true for each boss this character has killed since the last raid
+-- reset.
+local function KilledThisReset()
+	local killed = {}
+	local function Add(instance, difficulty)
+		for _, zone in ipairs(Encounters.ZONES) do
+			for _, encounter in ipairs(zone.instance == instance and zone.encounters or {}) do
+				if C_RaidLocks.IsEncounterComplete(instance, encounter.id, difficulty) then
+					killed[encounter.id] = true
+				end
+			end
+		end
+	end
+
+	for index = 1, GetNumSavedInstances() do
+		local _, _, _, difficulty, isLocked, _, _, _, _, _, _, _, _, instance = GetSavedInstanceInfo(index)
+		if isLocked then
+			Add(instance, difficulty)
+		end
+	end
+	-- A lockout that began today may not be in the list of saved instances yet.
+	local _, kind, difficulty, _, _, _, _, instance = GetInstanceInfo()
+	if kind == "raid" then
+		Add(instance, difficulty)
+	end
+	return killed
+end
+
+--- Sets the color and icon of a line. `killed` is true if the boss has been killed this reset.
+local function MarkLine(line, killed)
+	local isKilled = killed[line.id] or false
+	local selected = Selected()
+	line.killed:SetShown(isKilled)
+	if selected and selected.id == line.id then
+		line.label:SetTextColor(1, 0.82, 0)
+	elseif isKilled then
+		line.label:SetTextColor(0.5, 0.5, 0.5)
+	else
+		line.label:SetTextColor(1, 1, 1)
+	end
+end
+
+--- Returns the instance ID of the player's current zone, or nil.
 local function CurrentZone()
 	local instance, name = select(8, GetInstanceInfo()), GetRealZoneText()
 	for _, zone in ipairs(Encounters.ZONES) do
@@ -331,7 +396,7 @@ local function CurrentZone()
 	return nil
 end
 
---- Marks the line that Enter picks, and scrolls it into view.
+--- Highlights the line that Enter selects and scrolls it into view.
 local function Highlight(index)
 	local popup = strip.popup
 	local lines = popup.list.lines
@@ -345,14 +410,14 @@ local function Highlight(index)
 	local line = lines[index]
 	line:LockHighlight()
 
-	local view = LIST_HEIGHT - 44 -- the space inside the scroll frame, as placed in CreatePopup
+	local view = LIST_HEIGHT - 44 -- the height of the scroll frame, as set in CreatePopup
 	local offset = popup.scroll:GetVerticalScroll()
 	if line.top - LINE_HEIGHT < offset then
-		offset = line.top - LINE_HEIGHT -- one more, to show the zone above it
+		offset = line.top - LINE_HEIGHT -- one line higher, to keep the zone heading visible
 	elseif line.top + LINE_HEIGHT > offset + view then
 		offset = line.top + LINE_HEIGHT - view
 	end
-	popup.scroll:UpdateScrollChildRect() -- the list may have just changed height
+	popup.scroll:UpdateScrollChildRect() -- the height of the list may just have changed
 	popup.scroll:SetVerticalScroll(math.max(0, math.min(offset, popup.list.height - view)))
 end
 
@@ -369,7 +434,7 @@ local function RefreshList()
 	local text = popup.search:GetText() or ""
 	local here = CurrentZone()
 	local results = Encounters.Search(text, Widgets.TotemName, here and here.instance)
-	local selected = Selected()
+	local selected, killed = Selected(), KilledThisReset()
 	local lines, headings, y = 0, 0, 0
 
 	local function AddLine(id, label, icons)
@@ -382,18 +447,16 @@ local function RefreshList()
 		line.id = id
 		line.label:SetText(label)
 		line.icons:SetText(icons)
-		if selected and selected.id == id then
-			line.label:SetTextColor(1, 0.82, 0)
-		else
-			line.label:SetTextColor(1, 1, 1)
-		end
+		MarkLine(line, killed)
 		line:SetPoint("TOPLEFT", 0, y)
 		line.top = -y
 		line:Show()
 		y = y - LINE_HEIGHT
 	end
 
-	local start -- the line to begin at: the chosen encounter, or else the first one
+	-- Returns the line to highlight first: the selected encounter unless it has been killed,
+	-- otherwise the first encounter that hasn't been killed, otherwise the first line.
+	local start, startsAlive
 	if text == "" then
 		AddLine(nil, L.ENCOUNTER_CLEAR, "")
 	end
@@ -414,8 +477,9 @@ local function RefreshList()
 				icons[index] = ("|T%s:14|t"):format(ns.Spells.Icon(key) or Widgets.EMPTY_ICON)
 			end
 			AddLine(encounter.id, encounter.name, table.concat(icons, " "))
-			if not start or text == "" and encounter == selected then
-				start = lines
+			local isAlive = not killed[encounter.id]
+			if not start or isAlive and (not startsAlive or text == "" and encounter == selected) then
+				start, startsAlive = lines, isAlive
 			end
 		end
 	end
@@ -451,7 +515,7 @@ local function CreatePopup()
 			Select(popup.list.lines[popup.index].id)
 		end
 	end)
-	popup.search:SetAltArrowKeyMode(false) -- plain arrow keys, without Alt
+	popup.search:SetAltArrowKeyMode(false) -- lets the arrow keys work without Alt
 	popup.search:SetScript("OnArrowPressed", OnArrowPressed)
 	popup.search:SetScript("OnEscapePressed", function()
 		popup:Hide()
@@ -473,24 +537,32 @@ local function CreatePopup()
 
 	popup:SetScript("OnShow", function(self)
 		self:RegisterEvent("GLOBAL_MOUSE_DOWN")
+		self:RegisterEvent("UPDATE_INSTANCE_INFO")
+		RequestRaidInfo() -- the game answers with UPDATE_INSTANCE_INFO
 		self.search:SetText("")
 		self.search:SetFocus()
 		RefreshList()
 	end)
 	popup:SetScript("OnHide", function(self)
 		self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
-		self:Hide() -- also when only the window was closed, so it doesn't come back with it
+		self:UnregisterEvent("UPDATE_INSTANCE_INFO")
+		self:Hide() -- also runs when the window is closed, so the list doesn't reappear with it
 	end)
-	popup:SetScript("OnEvent", function(self) -- a click anywhere else closes it
-		if not self:IsMouseOver() and not strip.picker:IsMouseOver() then
-			self:Hide()
+	popup:SetScript("OnEvent", function(self, event)
+		if event == "UPDATE_INSTANCE_INFO" then
+			local killed = KilledThisReset()
+			for index = 1, self.count do -- update only the icons and colors; the highlighted line stays
+				MarkLine(self.list.lines[index], killed)
+			end
+		elseif not self:IsMouseOver() and not strip.picker:IsMouseOver() then
+			self:Hide() -- clicking outside the list closes it
 		end
 	end)
 	return popup
 end
 
 -------------------------------------------------------------------------------
--- Strip
+-- Encounter bar
 -------------------------------------------------------------------------------
 
 local function Refresh()
@@ -514,4 +586,52 @@ function EncounterStrip.Create(parent, x, y, width)
 	end)
 	strip.popup = CreatePopup()
 	return strip
+end
+
+-------------------------------------------------------------------------------
+-- Automatic selection
+-------------------------------------------------------------------------------
+
+local function OnMouseover()
+	local isChoosing = strip and strip.popup:IsVisible()
+	if not InCombatLockdown() and not isChoosing then
+		SelectUnit("mouseover")
+	end
+end
+
+--- When the selected boss dies, selects the next one in the zone that is still alive.
+local function OnEncounterEnd(_, id, _, _, _, success)
+	if success ~= 1 or id ~= ns.Settings.account.encounter then
+		return
+	end
+	local killed = KilledThisReset()
+	local encounters = Encounters.byId[id].zone.encounters
+	local position
+	for index, encounter in ipairs(encounters) do
+		if encounter.id == id then
+			position = index
+		end
+	end
+	for step = 1, #encounters - 1 do
+		local candidate = encounters[(position + step - 1) % #encounters + 1]
+		if not killed[candidate.id] then
+			Select(candidate.id)
+			return
+		end
+	end
+end
+
+--- Handles `event` only while `option` is on.
+local function HandleWhile(option, event, handler)
+	local function Update(isOn)
+		(isOn and ns.Events.On or ns.Events.Off)(event, handler)
+	end
+	ns.Options.OnChange(option, Update)
+	Update(ns.Options.Get(option))
+end
+
+--- Call at login.
+function EncounterStrip.Start()
+	HandleWhile("selectHovered", "UPDATE_MOUSEOVER_UNIT", OnMouseover)
+	HandleWhile("selectNext", "ENCOUNTER_END", OnEncounterEnd)
 end

@@ -1,12 +1,12 @@
 ---@diagnostic disable: lowercase-global
---- A pretend WoW client, just big enough to load and drive the addon.
+--- A simulated WoW client with the functions the addon uses.
 --
--- client.New() resets every stubbed global and returns the client's state. Specs change
--- that state (client.inCombat = true), fire events, and run timers by hand.
+-- client.New() resets all stubbed globals and returns the client's state. Specs change that
+-- state (client.inCombat = true), fire events and run timers themselves.
 
 local M = {}
 
---- Reads the .lua files a TOC loads, in order, with forward slashes.
+--- Returns the .lua files listed in a TOC, in order, with forward slashes.
 function M.TocFiles(tocPath)
 	local files = {}
 	for line in io.lines(tocPath) do
@@ -18,11 +18,11 @@ function M.TocFiles(tocPath)
 	return files
 end
 
---- A stand-in for any frame, texture or text. It remembers what specs look at (scripts,
--- text, shown, checked, enabled, menu); every other method does nothing.
+--- A stub for any frame, texture or font string. It stores the values that specs check (scripts,
+-- text, shown, checked, enabled, menu). Other methods do nothing.
 --
--- As in the game, OnShow and OnHide run when a frame really appears or disappears, which
--- includes its parent being shown or hidden.
+-- As in the game, OnShow and OnHide run when a frame becomes visible or hidden, including when
+-- that is caused by its parent.
 function M.NewWidget(parent)
 	local widget = {
 		events = {}, scripts = {}, shown = true, enabled = true, parent = parent, children = {},
@@ -31,6 +31,8 @@ function M.NewWidget(parent)
 		table.insert(parent.children, widget)
 	end
 	widget.ScrollBar = parent and M.NewWidget() or nil
+	widget.TitleContainer = parent and M.NewWidget() or nil
+	widget.Instructions = parent and M.NewWidget() or nil
 
 	local function Announce(frame, script)
 		if frame.scripts[script] then frame.scripts[script](frame) end
@@ -72,9 +74,11 @@ function M.NewWidget(parent)
 	function widget:GetParent() return self.parent end
 	function widget:SetParent(new) self.parent = new end
 	function widget:SetTexture(texture) self.texture = texture end
+	function widget:SetDesaturated(isGrey) self.desaturated = isGrey end
 	function widget:SetAtlas(atlas) self.atlas = atlas end
 	function widget:SetText(text) self.text_ = text end
 	function widget:GetText() return self.text_ end
+	function widget:GetStringHeight() return 12 end
 	function widget:SetChecked(checked) self.checked = checked end
 	function widget:GetChecked() return self.checked end
 	function widget:LockHighlight() self.highlighted = true end
@@ -82,8 +86,9 @@ function M.NewWidget(parent)
 	function widget:SetVerticalScroll(offset) self.scroll = offset end
 	function widget:GetVerticalScroll() return self.scroll or 0 end
 	function widget:SetEnabled(enabled) self.enabled = enabled end
+	function widget:SetSelectionText(getText) self.getText = getText end
 
-	-- Like the real dropdown, the menu is built as soon as it is set up.
+	-- Like the game's dropdown, this builds the menu when it is set up.
 	function widget:SetupMenu(generator)
 		self.generator = generator
 		self:GenerateMenu()
@@ -92,7 +97,18 @@ function M.NewWidget(parent)
 		self.options, self.titles = {}, {}
 		self.generator(self, {
 			CreateTitle = function(_, text) table.insert(self.titles, text) end,
-			CreateButton = function(_, label)
+			CreateDivider = function() end,
+			SetScrollMode = function() end,
+			CreateButton = function(_, label, click)
+				if click then
+					local option = {
+						label = label,
+						pick = click,
+						SetTooltip = function(option, show) option.showTooltip = show end,
+					}
+					table.insert(self.options, option)
+					return option
+				end
 				local submenu = M.NewWidget()
 				self.submenus = self.submenus or {}
 				self.submenus[label] = submenu
@@ -101,18 +117,24 @@ function M.NewWidget(parent)
 				return root
 			end,
 			CreateCheckbox = function(_, label, isSelected, select, data)
-				table.insert(self.options, {
+				local option = {
 					label = label,
 					selected = isSelected(data),
 					pick = function() select(data) end,
-				})
+					SetTooltip = function(option, show) option.showTooltip = show end,
+				}
+				table.insert(self.options, option)
+				return option
 			end,
 			CreateRadio = function(_, label, isSelected, select, data)
-				table.insert(self.options, {
+				local option = {
 					label = label,
 					selected = isSelected(data),
 					pick = function() select(data) end,
-				})
+					SetTooltip = function(option, show) option.showTooltip = show end,
+				}
+				table.insert(self.options, option)
+				return option
 			end,
 		})
 	end
@@ -161,11 +183,11 @@ function M.New()
 	C_Timer = {
 		After = function(_, callback) client.timers[#client.timers + 1] = callback end,
 	}
-	C_AddOns = { GetAddOnMetadata = function() return "1.2.3" end }
+	C_AddOns = { GetAddOnMetadata = function() return client.version or "1.2.3" end }
 	SlashCmdList = {}
 
-	-- client.group is an array of { first, surname, class, rank, group, online }. In a group of five,
-	-- as in the game, "party1" is the first member who isn't us.
+	-- client.group is an array of { first, surname, class, rank, group, online }. In a group of
+	-- five, "party1" is the first member other than the player, as in the game.
 	client.me = { first = "Thrainn", surname = "Mysticae" }
 	client.group = {}
 	local function Member(unit)
@@ -203,13 +225,62 @@ function M.New()
 		return member.first, member.rank or 0, member.group or 1
 	end
 	LE_PARTY_CATEGORY_INSTANCE = 2
-	IsInGroup = function(category) return client.inGroup and category == nil end
+	IsInGroup = function(category)
+		return client.inGroup and (category == nil or client.queued == true)
+	end
 	IsInRaid = function() return client.inRaid end
 
 	client.now = 1000000
-	GetInstanceInfo = function() return "", "none", 0, "", 0, 0, false, client.instance or 0 end
+	GetInstanceInfo = function()
+		return "", client.instance and "raid" or "none", client.difficulty or 0, "", 0, 0, false, client.instance or 0
+	end
 	GetRealZoneText = function() return client.zone or "" end
-	UnitGUID = function(unit) return unit == "target" and client.target or nil end
+	-- client.lockouts is an array of { instance, difficulty, expired, killed = { [encounter ID] = true } }.
+	client.lockouts, client.raidInfoRequests = {}, 0
+	RequestRaidInfo = function() client.raidInfoRequests = client.raidInfoRequests + 1 end
+	GetNumSavedInstances = function() return #client.lockouts end
+	GetSavedInstanceInfo = function(index)
+		local lockout = client.lockouts[index]
+		return "Localized", index, 0, lockout.difficulty, not lockout.expired, false, 0, true, 20, "", 0, 0,
+			false, lockout.instance
+	end
+	C_RaidLocks = {
+		IsEncounterComplete = function(instance, encounter, difficulty)
+			for _, lockout in ipairs(client.lockouts) do
+				if lockout.instance == instance and lockout.difficulty == difficulty then
+					return lockout.killed[encounter] == true
+				end
+			end
+			return false
+		end,
+	}
+	-- client.friends is an array of names, and members with `guild = true` are in the player's
+	-- guild. A player's GUID is their name.
+	client.friends = {}
+	UnitGUID = function(unit)
+		if unit == "target" or unit == "mouseover" then
+			return client[unit]
+		end
+		local member = Member(unit)
+		return member and "Player-" .. member.first .. " " .. member.surname
+	end
+	UnitIsInMyGuild = function(unit) return Member(unit).guild == true end
+	-- Members with a `guildName` are in that guild. It isn't available for those who are `far` away.
+	GetGuildInfo = function(unit)
+		local member = Member(unit)
+		return (unit == "player" or not member.far) and member.guildName or nil
+	end
+	C_FriendList = { IsFriend = function(guid)
+		for _, name in ipairs(client.friends) do
+			if guid == "Player-" .. name then return true end
+		end
+		return false
+	end }
+	C_BattleNet = { GetAccountInfoByGUID = function(guid)
+		return guid == "Player-" .. (client.accountFriend or "") and { isFriend = true } or nil
+	end }
+	ReadyCheckFrame = M.NewWidget()
+	ReadyCheckFrame:Hide()
 	UnitIsDead = function() return client.targetIsDead == true end
 	strsplit = function(separator, text)
 		local parts = {}
@@ -239,7 +310,7 @@ function M.New()
 	InCombatLockdown = function() return client.inCombat end
 	IsShiftKeyDown = function() return client.shift == true end
 
-	-- The minimap is 200 wide, centred on 0,0.
+	-- The minimap is 200 wide and centered on 0,0.
 	Minimap = M.NewWidget()
 	function Minimap:GetWidth() return 200 end
 	function Minimap:GetHeight() return 200 end
@@ -249,23 +320,28 @@ function M.New()
 	client.cursor = { 0, 0 }
 	GetCursorPosition = function() return unpack(client.cursor) end
 
-	-- The game's options. client.optionsPage has what addons put there, once registered.
+	-- The game's options. client.optionsPage holds the addon's page once it has been
+	-- registered.
 	SettingsPanel = M.NewWidget()
 	function SettingsPanel:HasUnappliedSettings() return client.unappliedSettings or false end
 	HideUIPanel = function(frame)
 		assert(not client.inCombat, "blocked in combat")
 		frame:Hide()
 	end
-	CreateSettingsButtonInitializer = function(name, buttonText, click, _, addSearchTags)
+	CreateSettingsButtonInitializer = function(name, buttonText, click, tooltip, addSearchTags)
 		assert(name and buttonText and addSearchTags ~= nil)
-		return { text = buttonText, click = click }
+		return { name = name, text = buttonText, click = click, tooltip = tooltip }
+	end
+	CreateSettingsListSectionHeaderInitializer = function(name)
+		return { heading = name }
 	end
 	Settings = {
-		VarType = { Boolean = "boolean", String = "string" },
+		VarType = { Boolean = "boolean", String = "string", Number = "number" },
 		RegisterVerticalLayoutCategory = function(name)
 			local page = { name = name, buttons = {}, settings = {}, checkboxes = {}, dropdowns = {} }
+			page.headings = {}
 			return page, { AddInitializer = function(_, initializer)
-				table.insert(page.buttons, initializer)
+				table.insert(initializer.heading and page.headings or page.buttons, initializer)
 			end }
 		end,
 		RegisterProxySetting = function(page, variable, variableType, name, default, get, set)
@@ -281,9 +357,15 @@ function M.New()
 			page.settings[variable] = setting
 			return setting
 		end,
-		CreateCheckbox = function(page, setting) table.insert(page.checkboxes, setting) end,
-		CreateDropdown = function(page, setting, options)
-			table.insert(page.dropdowns, { setting = setting, options = options() })
+		CreateCheckbox = function(page, setting, tooltip)
+			setting.tooltip = tooltip
+			table.insert(page.checkboxes, setting)
+		end,
+		CreateDropdown = function(page, setting, options, tooltip)
+			setting.tooltip = tooltip
+			local dropdown = { setting = setting, options = options() }
+			table.insert(page.dropdowns, dropdown)
+			return dropdown
 		end,
 		CreateControlTextContainer = function()
 			local data = {}
@@ -291,6 +373,10 @@ function M.New()
 				Add = function(_, value, label)
 					assert(value ~= nil and type(label) == "string")
 					data[#data + 1] = { value = value, label = label }
+				end,
+				AddCheckbox = function(_, value, label)
+					assert(type(value) == "number" and type(label) == "string")
+					data[#data + 1] = { value = value, label = label, isCheckbox = true }
 				end,
 				GetData = function() return data end,
 			}
@@ -321,7 +407,7 @@ function M.New()
 	TotemMootDB, TotemMootCharDB = nil, nil
 	TotemMootProbeDB, TotemMootProbeCharDB = nil, nil
 
-	--- Delivers an event to every frame registered for it, like the client does.
+	--- Sends an event to every frame registered for it.
 	function client:Fire(event, ...)
 		for _, frame in ipairs(self.frames) do
 			if frame.events[event] then
@@ -330,7 +416,7 @@ function M.New()
 		end
 	end
 
-	--- Runs the timers that are waiting now, not ones they start.
+	--- Runs the timers that are due now, but not the ones they start.
 	function client:RunTimers()
 		local due = self.timers
 		self.timers = {}
@@ -339,11 +425,13 @@ function M.New()
 		end
 	end
 
-	--- Loads files as the client would, all sharing one namespace. Returns the namespace.
+	--- Loads files in the way the client does, with one shared namespace, and returns the
+	-- namespace.
 	function client:Load(addonName, files)
 		local ns = {}
 		for _, path in ipairs(files) do
-			-- Use our own globals, which differ when several clients are simulated at once.
+			-- Use the simulated client's own globals, which differ when several clients run at
+			-- once.
 			setfenv(assert(loadfile(path)), getfenv(1))(addonName, ns)
 		end
 		return ns

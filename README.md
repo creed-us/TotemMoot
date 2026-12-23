@@ -1,26 +1,32 @@
 # Totem Moot
 
-A World of Warcraft: Forever addon for agreeing on who drops which totem.
+Totem Moot is a totem assignment addon for World of Warcraft: Forever. The raid leader, assistants and shamans share one board that shows which totems each shaman is assigned. The addon warns about totems that clash, lists the totems recommended for each raid encounter, and can update each shaman's macros when their assignments change.
 
-Totem Moot gives a raid one shared board for totem assignments. It shows what's missing for a boss, warns about clashes, and can keep each shaman's macros in step with the plan. It is in beta.
+The current version is a release candidate for 1.0.0.
 
-## Using it
+## Usage
 
-Type `/moot` to open the window.
+Type `/moot` to open the window. It has two tabs:
 
-- **Raid Board:** the leader and assistants can change anyone's totems, and each shaman can change their own. Pick an encounter to see which recommended totems are covered.
-- **My Macros:** shamans choose which macros, and which Call spell, the addon may manage. Everything is off until you turn it on, and nothing changes in combat.
+- **Raid Board** shows the assignments. The leader and assistants can change them for every shaman. Shamans can change their own and can let guild members, friends and trusted players change them too. Select an encounter to see which recommended totems are assigned.
+- **My Macros** is for shamans. Choose your preferred totems, then turn on the macros and the Call spell you want the addon to manage. They are all off by default, and nothing is changed during combat. You can also choose whose assignments to follow, and pause them.
 
-| Command | What it does |
+| Command | Action |
 |---|---|
-| `/moot` | Opens or closes the window |
-| `/moot test` | Shows or hides an example raid |
-| `/moot status` | Shows your version and group status |
-| `/moot help` | Lists the commands |
+| `/moot` | Open or close the window |
+| `/moot test` | Show or hide an example raid |
+| `/moot status` | Print the version and group status |
+| `/moot help` | List the commands |
+
+`/totemmoot` works the same way as `/moot`. You can also set a key under **Options > Keybindings**. The addon's settings are under **Options > AddOns > Totem Moot** and on the gear button of the raid board.
 
 ## Reporting a problem
 
-Please open an issue with your version (`/moot status`), what you did and what happened. If there was a Lua error, include its text.
+Open an issue and include:
+
+- the version, as shown by `/moot status`
+- what you did and what happened
+- the text of the Lua error, if there was one
 
 ## License
 

@@ -1,22 +1,23 @@
 local _, ns = ...
 
---- Creates and updates the macros the player opted into, and no others.
+--- Creates and updates the macros the player has turned on.
 --
--- The rules, in order of importance:
---   * A macro is only ever written if the player turned that one on.
---   * Text we didn't write is never replaced without the player confirming it.
---   * A macro the player deleted is not brought back unless they ask.
---   * Nothing is ever deleted. Turning a macro off leaves it as it is.
+-- Rules:
+--   * A macro is written only while the player has it turned on.
+--   * Text that the addon didn't write is replaced only after the player confirms.
+--   * A macro the player has deleted is created again only at their request.
+--   * Macros are never deleted. Turning one off leaves it unchanged.
 --
--- For each macro we remember `wanted` (the text we asked for) and `body` (what the game
--- then stored). If the macro no longer matches `body`, the player changed it.
+-- Two texts are stored for each macro: `wanted`, the text that was requested, and `body`, the
+-- text the game stored. If the macro no longer matches `body`, the player has edited it.
 
 local MacroWriter = {}
 ns.MacroWriter = MacroWriter
 
-local QUESTION_MARK_ICON = 134400 -- lets #showtooltip choose the icon
+local QUESTION_MARK_ICON = 134400 -- with this icon, #showtooltip determines the one displayed
 
---- Macro names, at most 16 characters. Changing one orphans players' existing macros.
+--- Macro names, limited to 16 characters. If one is changed, the addon no longer recognizes
+-- macros created under the old name.
 MacroWriter.NAMES = {
 	sequence = "Moot Sequence",
 	earth = "Moot Earth",
@@ -29,14 +30,14 @@ local function Records()
 	return ns.Settings.character.macros
 end
 
---- Position in the macro list, or nil. Looked up each time, because the game re-sorts the
--- list whenever a macro is added.
+--- Returns the macro's index, or nil. The index is looked up on every call, because the game
+-- re-sorts the list when a macro is added.
 function MacroWriter.Index(kind)
 	local index = GetMacroIndexByName(MacroWriter.NAMES[kind])
 	return index ~= 0 and index or nil
 end
 
---- The macro's current text, without trailing blank space.
+--- Returns the macro's current text without trailing whitespace.
 function MacroWriter.Body(kind)
 	local index = MacroWriter.Index(kind)
 	local body = index and select(3, GetMacroInfo(index))
@@ -48,16 +49,18 @@ local function HasFreeSlot()
 	return used < Constants.MacroConsts.MAX_CHARACTER_MACROS
 end
 
---- What is going on with one macro:
---   off        the player hasn't opted in
---   nopick, unknown, toolong   there is no valid text to write
---   ok         matches the player's choices
---   create, update   will be written at the next opportunity
---   missing    we made it, and it has since been deleted or renamed
---   edited     we made it, and the player has changed it
---   nametaken  the player already has a macro of their own with this name
---   full       no free character macro slot
--- Also returns the text it should have, when there is one.
+--- Returns the state of one macro, and the text it should have, if there is one. States:
+--
+--   off        the macro isn't turned on
+--   nopick, unknown, toolong
+--              the text can't be built; see MacroText
+--   ok         the macro is up to date
+--   create, update
+--              the macro will be written at the next update
+--   missing    the macro was created by the addon and has been deleted or renamed
+--   edited     the macro was created by the addon and has been edited by the player
+--   nametaken  the player has a macro of their own with this name
+--   full       there is no free character macro slot
 function MacroWriter.State(kind)
 	if not ns.Loadout.IsManaged(kind) then
 		return "off"
@@ -97,8 +100,8 @@ local function Write(kind, text)
 	Records()[kind] = { wanted = text, body = MacroWriter.Body(kind) }
 end
 
---- Brings one macro up to date if that needs no decision from the player.
--- Only call through ns.Apply, which waits for combat to end.
+--- Creates or updates one macro, unless its state requires a decision from the player. Only call
+-- this through ns.Apply, which waits for combat to end.
 function MacroWriter.Sync(kind)
 	local state, text = MacroWriter.State(kind)
 	if state == "create" or state == "update" then
@@ -108,7 +111,7 @@ function MacroWriter.Sync(kind)
 	end
 end
 
---- Turns a macro on. If it no longer exists, this is the player asking for a new one.
+--- Turns a macro on. If it was created before and no longer exists, it will be created again.
 function MacroWriter.OptIn(kind)
 	ns.Loadout.SetManaged(kind, true)
 	if not MacroWriter.Index(kind) then
@@ -116,9 +119,9 @@ function MacroWriter.OptIn(kind)
 	end
 end
 
---- The player asked us to recreate a missing macro, or confirmed replacing its text.
+--- Recreates a missing macro or replaces its text. Call this after the player confirms it.
 function MacroWriter.Overwrite(kind)
 	local body = MacroWriter.Body(kind)
-	-- Remembering the present text as ours turns the next Sync into a normal update.
+	-- Storing the current text as `body` makes the next Sync treat this as a normal update.
 	Records()[kind] = body and { wanted = "", body = body } or nil
 end

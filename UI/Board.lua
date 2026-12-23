@@ -1,8 +1,8 @@
 local _, ns = ...
 
---- The raid board: every shaman's totems, who chose them, and where they clash.
+--- The Raid Board tab. Shows each shaman's assignments, who made them, and any warnings.
 
-local Board = { WIDTH = 700, HEIGHT = 502 }
+local Board = { WIDTH = 700, HEIGHT = 524 }
 ns.Board = Board
 
 local L = ns.L
@@ -13,9 +13,9 @@ local Spells, Totems, Transport, Widgets = ns.Spells, ns.Totems, ns.Transport, n
 
 local STRIP_TOP, LIST_TOP, LIST_BOTTOM = -60, -108, 74
 local ROW_HEIGHT, GROUP_HEIGHT = 30, 28
-local GROUP_GAP = 12 -- between raid groups, with a bar in the middle
+local GROUP_GAP = 12 -- space between raid groups; the divider is drawn in the middle
 local NAME_WIDTH, CELL_WIDTH, CELL_HEIGHT = 136, 123, 26
-local ROLE_WIDTH = 24 -- space before each name for the role icon
+local ROLE_WIDTH = 24 -- space to the left of each name for the role icon
 local LIST_WIDTH = NAME_WIDTH + 4 * CELL_WIDTH
 
 local WARNING_ICON = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew"
@@ -34,7 +34,7 @@ local function ShortName(name)
 	return Roster.ShortName(Group.Shown().roster, name)
 end
 
---- "Mira at 20:41"
+--- Returns the editor and time of a change, such as "Mira at 20:41".
 local function Credit(cell)
 	return L.CREDIT:format(ShortName(cell.by), date("%H:%M", cell.at))
 end
@@ -91,6 +91,11 @@ local function BuildTooltip(cell)
 		GameTooltip:AddLine(L["PROBLEM_" .. problem.kind]:format(
 			subject, problem.totem and Widgets.TotemName(problem.totem)), 1, 0.5, 0.2, true)
 	end
+	local isIgnored, reason = Group.IgnoresAssignments(cell.name, assigned and assigned.by)
+	if isIgnored then
+		GameTooltip:AddLine(cell.name == group.roster.me and L["IGNORING_" .. reason] .. " " .. L.TIP_IGNORED
+			or L["TIP_IGNORES_" .. reason], 0.8, 0.8, 0.8, true)
+	end
 	if assigned then
 		GameTooltip:AddLine(L.TIP_CHANGED_BY:format(Credit(assigned)), 0.8, 0.8, 0.8)
 	end
@@ -127,7 +132,7 @@ local function NewCell(row, column, element)
 			return
 		elseif IsShiftKeyDown() and Options.Get("shiftOwnChoice") then
 			Group.Edit(self.name, self.element, Assignments.OWN_CHOICE)
-			self:GetScript("OnEnter")(self) -- the mouse is still here, so update the tooltip
+			self:GetScript("OnEnter")(self) -- the mouse is still over the slot, so update its tooltip
 		else
 			OpenMenu(self)
 		end
@@ -139,7 +144,9 @@ end
 local function RefreshCell(cell, name, problem)
 	cell.name, cell.problem = name, problem
 	local key = Group.Shown().plan:Totem(name, cell.element)
+	local assigned = Group.Shown().plan:Cell(name, cell.element)
 	local editable = Group.CanEdit(name)
+	local isIgnored = Group.IgnoresAssignments(name, assigned and assigned.by)
 
 	cell.background:SetColorTexture(unpack(
 		problem and PROBLEM_COLOR[problem.kind] or editable and EDITABLE_COLOR or LOCKED_COLOR))
@@ -148,8 +155,11 @@ local function RefreshCell(cell, name, problem)
 	cell.label:SetWidth(CELL_WIDTH - 32 - (problem and 20 or 0))
 	if key then
 		cell.icon:SetTexture(Spells.Icon(key) or Widgets.EMPTY_ICON)
+		cell.icon:SetDesaturated(isIgnored)
+		cell.icon:SetAlpha(isIgnored and 0.5 or 1)
 		cell.label:SetText(Widgets.TotemName(key))
-		cell.label:SetTextColor(1, 1, 1)
+		local shade = isIgnored and 0.5 or 1
+		cell.label:SetTextColor(shade, shade, shade)
 	else
 		local choice = Group.Shown().plan:Choice(name, cell.element)
 		local shade = choice == Assignments.OWN_CHOICE and 0.75 or 0.45
@@ -162,7 +172,7 @@ end
 -- Rows
 -------------------------------------------------------------------------------
 
---- Full name, role and rank, since the row itself is short of space.
+--- Shows the full name, role and rank, which don't fit in the row.
 local function BuildNameTooltip(row)
 	local member = Group.Shown().roster.members[row.name]
 	if not member then
@@ -170,12 +180,17 @@ local function BuildNameTooltip(row)
 	end
 	GameTooltip:SetText(member.name, 1, 1, 1)
 	if member.role then
-		GameTooltip:AddLine(_G[member.role]) -- the game's own word for it
+		GameTooltip:AddLine(_G[member.role]) -- the role's name in the client's language
 	end
 	if member.rank == Roster.LEADER then
 		GameTooltip:AddLine(L.RANK_LEADER, 0.8, 0.8, 0.8)
 	elseif member.rank == Roster.ASSISTANT then
 		GameTooltip:AddLine(L.RANK_ASSISTANT, 0.8, 0.8, 0.8)
+	end
+	local version = Group.OtherVersion(row.name)
+	if version then
+		GameTooltip:AddLine(version == Group.INCOMPATIBLE and L.TIP_INCOMPATIBLE
+			or L.TIP_OLDER:format(version), 1, 0.5, 0.2, true)
 	end
 end
 
@@ -207,8 +222,23 @@ local function NewRow(parent)
 	return row
 end
 
+--- Returns the text below a shaman's name, or nil.
+local function Note(shaman)
+	local version = Group.OtherVersion(shaman.name)
+	if not shaman.online then
+		return L.NOTE_OFFLINE
+	elseif version == Group.INCOMPATIBLE then
+		return L.NOTE_INCOMPATIBLE
+	elseif Group.LacksAddon(shaman.name) then
+		return L.NOTE_NO_ADDON
+	elseif Group.IgnoresAssignments(shaman.name) then
+		return L.NOTE_IGNORES
+	end
+	return version and L.NOTE_OLDER
+end
+
 local function RefreshRow(row, shaman, problems)
-	local note = not shaman.online and L.NOTE_OFFLINE or Group.LacksAddon(shaman.name) and L.NOTE_NO_ADDON or nil
+	local note = Note(shaman)
 	row.name = shaman.name
 	row.role:SetShown(shaman.role ~= nil)
 	if shaman.role then
@@ -243,12 +273,12 @@ local function NewHeading(parent)
 	return heading
 end
 
---- The raid groups to list, in order: those with a shaman. When each group is to have its own
--- totems, also those without, because nobody can cover them.
+--- Returns the raid groups to list, in order. Groups without a shaman are included only when
+-- group-only totems are shown per group, because those groups can't be covered.
 local function GroupsToList(roster, withEmpty)
 	local groups, seen = {}, {}
 	for _, member in pairs(roster.members) do
-		if (member.isShaman or withEmpty) and not seen[member.group] then
+		if (member.isShaman or withEmpty and member.online) and not seen[member.group] then
 			seen[member.group] = true
 			groups[#groups + 1] = member.group
 		end
@@ -257,7 +287,7 @@ local function GroupsToList(roster, withEmpty)
 	return groups
 end
 
---- Lays out the shamans, in a raid under a heading for each group. Rows are reused.
+--- Positions the rows, with a heading for each group in a raid. Rows are reused.
 local function RefreshList(roster, found)
 	local list = panel.list
 	local rows, headings, y = 0, 0, 0
@@ -319,6 +349,8 @@ local function StatusText(count)
 		return L.BOARD_PREVIEW
 	elseif problem then
 		return L["SHARING_" .. problem]
+	elseif Group.Unanswered() then
+		return L.UNANSWERED:format(ShortName(Group.Unanswered()))
 	elseif count == 1 then
 		return L.CLASHES_ONE
 	elseif count > 1 then
@@ -352,22 +384,19 @@ local function Refresh()
 	end
 end
 
---- Switches the example raid on or off.
+--- Turns the example raid on or off.
 function Board.TogglePreview()
 	Group.SetPreview(not Group.IsPreview() and ns.Preview.Create() or nil)
 end
 
 local function BuildOptionsMenu(_, root)
-	root:CreateTitle(L.OPTIONS)
-	for _, option in ipairs(Options.LIST) do
-		Options.AddToMenu(root, option)
-	end
+	Options.FillMenu(root)
 end
 
 function Board.Create(window)
 	Options.OnChange("totemsByGroup", Group.NotifyChanged)
 	panel = CreateFrame("Frame", nil, window)
-	panel:Hide() -- until the window selects it, so that OnShow also runs the first time
+	panel:Hide() -- hidden until the window selects it, so that OnShow also runs the first time
 	panel:SetScript("OnShow", EncounterStrip.SelectTarget)
 	panel.Refresh = Refresh
 

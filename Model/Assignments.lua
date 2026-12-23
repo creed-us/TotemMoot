@@ -1,14 +1,15 @@
 local _, ns = ...
 
---- The shared plan: which totem each shaman was given, who chose it and when.
+--- The group's plan: the totem assigned to each shaman, who assigned it and when.
 --
--- No game calls. Every client merges the same way, so once they have seen the same changes
--- they agree, whatever order those arrived in.
+-- This file makes no game calls. Changes are merged by the same rules on every client, so all
+-- clients end up with the same plan regardless of the order in which changes arrive.
 --
 -- rows[shaman][element] = { totem = key, by = editor, at = server time }
--- `totem` can also be OWN_CHOICE, when an editor left it to the shaman on purpose, or CLEARED,
--- when a choice was taken back. Cleared is kept, not deleted, so that an older choice
--- arriving late can't come back. It means the same as having no cell: nobody has decided.
+--
+-- `totem` is a totem key, OWN_CHOICE if the editor left the slot to the shaman, or CLEARED if
+-- the slot was reset. A CLEARED cell means the same as no cell. It is stored so that an older
+-- assignment arriving late can't undo the reset.
 
 local Assignments = {}
 ns.Assignments = Assignments
@@ -17,7 +18,7 @@ Assignments.__index = Assignments
 Assignments.OWN_CHOICE = ""
 Assignments.CLEARED = "none"
 
---- `rows` is used directly, so passing a saved table keeps it up to date.
+--- `rows` is used directly, not copied. Pass a saved table to keep the saved data up to date.
 function Assignments.New(rows)
 	return setmetatable({ rows = rows or {} }, Assignments)
 end
@@ -27,13 +28,13 @@ function Assignments:Cell(name, element)
 	return row and row[element]
 end
 
---- What was decided: a totem key, OWN_CHOICE, or CLEARED when nothing was.
+--- Returns the totem key, OWN_CHOICE, or CLEARED if the slot isn't set.
 function Assignments:Choice(name, element)
 	local cell = self:Cell(name, element)
 	return cell and cell.totem or Assignments.CLEARED
 end
 
---- The assigned totem key, or nil when there is none, for whichever reason.
+--- Returns the assigned totem key, or nil for Own choice and for slots that aren't set.
 function Assignments:Totem(name, element)
 	local choice = self:Choice(name, element)
 	if choice ~= Assignments.OWN_CHOICE and choice ~= Assignments.CLEARED then
@@ -42,8 +43,9 @@ function Assignments:Totem(name, element)
 	return nil
 end
 
---- True if `a` should replace `b`. The later change wins. Two in the same second are
--- settled by name, then totem, purely so every client picks the same one.
+--- True if cell `a` replaces cell `b`. The later change wins. If both were made in the same
+-- second, the editor's name and then the totem key decide, so that every client keeps the same
+-- one.
 function Assignments.IsNewer(a, b)
 	if not b then
 		return true
@@ -60,9 +62,9 @@ local function Store(self, name, element, cell)
 	self.rows[name][element] = cell
 end
 
---- Records a choice made on this client: a totem key, OWN_CHOICE, or CLEARED, which is also
--- what nil means. Returns false if that is already the choice, so clicking it again doesn't
--- take over the credit.
+--- Records a change made on this client. `choice` is a totem key, OWN_CHOICE or CLEARED; nil is
+-- the same as CLEARED. Returns false if the slot already had that value, in which case the
+-- original editor and time are kept.
 function Assignments:Set(name, element, choice, by, now)
 	choice = choice or Assignments.CLEARED
 	if self:Choice(name, element) == choice then
@@ -72,13 +74,14 @@ function Assignments:Set(name, element, choice, by, now)
 	Store(self, name, element, {
 		totem = choice,
 		by = by,
-		-- Always later than what it replaces, even if that client's clock is a little ahead.
+		-- Must be later than the cell it replaces, even if that editor's clock was ahead of
+		-- ours.
 		at = previous and math.max(now, previous.at + 1) or now,
 	})
 	return true
 end
 
---- Takes in a cell from another client. Returns true if it replaced ours.
+--- Merges a cell received from another client. Returns true if it replaced ours.
 function Assignments:Merge(name, element, cell)
 	if not Assignments.IsNewer(cell, self:Cell(name, element)) then
 		return false

@@ -1,4 +1,5 @@
---- The parts of the raid board that need no group: merging, clashes and message text.
+--- Tests the parts of the raid board that don't need a group: merging, warnings and message
+-- encoding.
 
 local lu = require("luaunit")
 local shaman = require("shaman")
@@ -31,7 +32,7 @@ end
 
 function TestPlan:testAnEditAlwaysReplacesWhatTheEditorSaw()
 	self.plan:Merge("X Y", "air", { totem = "windfury", by = "Zed Z", at = 105 })
-	self.plan:Set("X Y", "air", "grounding", "Ana A", 100) -- our clock is behind theirs
+	self.plan:Set("X Y", "air", "grounding", "Ana A", 100) -- our clock is behind the other editor's
 	lu.assertEquals(self.plan:Totem("X Y", "air"), "grounding")
 	lu.assertEquals(self.plan:Cell("X Y", "air").at, 106)
 end
@@ -68,9 +69,9 @@ local function Problems(self, shamans, known)
 	local list = {}
 	for index, entry in ipairs(shamans) do
 		local name = "Shaman " .. index
-		list[index] = { name = name, group = entry.group }
+		list[index] = { name = name, group = entry.group, online = entry.online }
 		for element, key in pairs(entry) do
-			if element ~= "group" then
+			if self.ns.Totems.byElement[element] then
 				self.plan:Set(name, element, key, "Ana A", 1)
 			end
 		end
@@ -116,7 +117,7 @@ function TestPlan:testTotemsWorthDoublingNeverWarn()
 	lu.assertEquals(count, 0)
 end
 
---- They replace each other, so a raid wants one or the other, wherever the shamans are.
+--- The two overwrite each other, so a raid should have only one of them, in any group.
 function TestPlan:testWindfuryAndFlametongueClashAnywhereInTheRaid()
 	local found, count = Problems(self, { { group = 1, air = "windfury" }, { group = 4, fire = "flametongue" } })
 	lu.assertEquals(count, 2)
@@ -136,12 +137,16 @@ function TestPlan:testGraceOfAirCombinesWithBoth()
 	lu.assertEquals(count, 0)
 end
 
-function TestPlan:testUnlearnedTotemOutranksOtherWarnings()
-	local found, count = Problems(self,
-		{ { group = 1, earth = "strength" }, { group = 1, earth = "strength" } }, { ["Shaman 1"] = { tremor = true } })
-	lu.assertEquals(count, 2)
+function TestPlan:testATotemThatCannotBeDroppedClashesWithNothing()
+	local both = { { group = 1, earth = "strength" }, { group = 1, earth = "strength" } }
+	local found, count = Problems(self, both, { ["Shaman 1"] = { tremor = true } })
+	lu.assertEquals(count, 1)
 	lu.assertEquals(found["Shaman 1"].earth.kind, "unknown")
-	lu.assertEquals(found["Shaman 2"].earth.kind, "duplicate")
+
+	self.plan = self.ns.Assignments.New()
+	both[1].online = false
+	_, count = Problems(self, both)
+	lu.assertEquals(count, 0, "an offline shaman covers nobody")
 end
 
 function TestPlan:testExclusionsNameRealTotems()
@@ -184,21 +189,70 @@ end
 function TestPlan:testHello()
 	local codec = self.ns.Codec
 	local known = { strength = true, windfury = true }
-	lu.assertEquals(codec.Decode(codec.EncodeHello(known)).known, known)
-	lu.assertEquals(codec.Decode(codec.EncodeHello({})).known, {})
+	local function Resend(hello)
+		hello.follows, hello.refused, hello.version = true, {}, "1.0.0"
+		return codec.Decode(codec.EncodeHello(hello))
+	end
+	lu.assertEquals(Resend({ known = known, openTo = {} }).known, known)
+	lu.assertEquals(Resend({ known = {}, openTo = {} }).known, {})
+	for _, openTo in ipairs({ { guild = true, friends = true }, { guild = true, friends = false },
+		{ guild = false, friends = true }, { guild = false, friends = false } }) do
+		lu.assertEquals(Resend({ known = known, openTo = openTo }).openTo, openTo)
+	end
+	lu.assertEquals(codec.Decode("1H:8075").openTo, { guild = false, friends = false }, "from beta2")
+end
+
+function TestPlan:testTrustedNames()
+	local codec = self.ns.Codec
+	lu.assertEquals(codec.EncodeTrusted({ players = {}, guilds = {} }), {})
+	lu.assertEquals(codec.EncodeTrusted({ players = { "Mira Vale", "Bran Holt" }, guilds = { "Iron Tide" } }),
+		{ "1T:p=Mira Vale,Bran Holt", "1T:g=Iron Tide" })
+	lu.assertEquals(codec.Decode("1T:g=Iron Tide,Storm Riders"),
+		{ kind = "trusted", list = "guilds", names = { "Iron Tide", "Storm Riders" } })
+	for _, text in ipairs({ "1T:", "1T:g=", "1T:x=Iron Tide" }) do
+		lu.assertNil(codec.Decode(text))
+	end
+
+	local guilds, received = {}, {}
+	for index = 1, 30 do
+		guilds[index] = ("Guild With A Long Name %02d"):format(index)
+	end
+	local messages = codec.EncodeTrusted({ players = {}, guilds = guilds })
+	lu.assertTrue(#messages > 1)
+	for _, message in ipairs(messages) do
+		lu.assertTrue(#message <= 255)
+		for _, name in ipairs(codec.Decode(message).names) do
+			received[#received + 1] = name
+		end
+	end
+	lu.assertEquals(received, guilds)
+end
+
+function TestPlan:testProposal()
+	local codec = self.ns.Codec
+	local choices = { air = "windfury", earth = "none", fire = "", water = "manaspring" }
+	local text = codec.EncodeProposal("Mira Vale", choices)
+	lu.assertEquals(codec.Decode(text), { kind = "proposal", name = "Mira Vale", choices = choices })
+	lu.assertTrue(#codec.EncodeProposal(("x"):rep(80), choices) <= 255)
+	lu.assertEquals(codec.Decode("1P:A B:e,8512:a,8512:f,99999:x,1").choices, { air = "windfury" },
+		"totems of another element and unknown ones are skipped")
+	for _, text in ipairs({ "1P:", "1P:A B", "1P:|cffff0000A B:a,8512" }) do
+		lu.assertNil(codec.Decode(text))
+	end
 end
 
 function TestPlan:testNonsenseIsIgnored()
 	local codec = self.ns.Codec
-	for _, text in ipairs({ "", "hello", "2R:A B:e,8075,1,C D", "1R:", "1R:A B", "1Z:x" }) do
+	for _, text in ipairs({ "", "hello", "1R:", "1R:A B", "1Z:x" }) do
 		lu.assertNil(codec.Decode(text))
 	end
-	-- An unknown totem, one in the wrong element, and a broken cell each drop only themselves.
+	-- An unknown totem, a totem of the wrong element and an incomplete cell are each skipped,
+	-- and the other cells are kept.
 	local row = codec.Decode("1R:A B:e,99999,1,C D:f,8512,1,C D:w,x:a,8512,7,C D")
 	lu.assertEquals(row.cells, { air = { totem = "windfury", at = 7, by = "C D" } })
 end
 
---- Names are shown in chat and tooltips, where "|" can make links, colors and pictures.
+--- Names are shown in chat and tooltips, where "|" can start links, colors and textures.
 function TestPlan:testNamesWithFormattingCodesAreIgnored()
 	local codec = self.ns.Codec
 	lu.assertNil(codec.Decode("1R:|cffff0000A B:a,8512,7,C D"))

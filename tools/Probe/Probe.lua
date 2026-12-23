@@ -1,14 +1,12 @@
---- Developer test addon: answers the open questions in docs/DESIGN.md.
+--- Test addon for developers. It collects data about how totems and macros behave in the game.
 --
--- Every result goes into TotemMootProbeDB, which the client writes to disk on /reload or
--- logout. Players are recorded as unit tokens (raid7, party2), never by name.
---
--- Steps for the person running it are in docs/IN_GAME_CHECKS.md.
+-- Results are stored in TotemMootProbeDB, which the client writes to disk on /reload or logout.
+-- Players are recorded as unit tokens (raid7, party2), never by name.
 
 local ADDON_NAME = ...
 
 local CALL_SPELLS = { 66842, 66843, 66844 } -- Elements, Ancestors, Spirits
-local SLOT_NAMES = { "Fire", "Earth", "Water", "Air" } -- the client's totem slot order
+local SLOT_NAMES = { "Fire", "Earth", "Water", "Air" } -- the game's slot order
 local SLOTS_PER_PAGE = 4
 local BUTTONS_PER_BAR = 12
 local PLAYER_BANK = Enum.SpellBookSpellBank.Player
@@ -32,7 +30,7 @@ local function IsSecret(value)
 	return issecretvalue ~= nil and issecretvalue(value)
 end
 
---- A value that is safe to compare, print and save.
+--- Converts a value to one that can safely be compared, printed and saved.
 local function Plain(value)
 	if IsSecret(value) then
 		return "<secret>"
@@ -40,7 +38,7 @@ local function Plain(value)
 	return value
 end
 
---- Calls fn and returns a saveable result: { ok = true, value } or { ok = false, error }.
+--- Calls fn and returns { ok = true, value } or { ok = false, error }, which can be saved.
 local function Try(fn, ...)
 	if type(fn) ~= "function" then
 		return { ok = false, error = "function missing" }
@@ -83,7 +81,7 @@ local function CallAction(page, slot)
 	return (bar - 1) * BUTTONS_PER_BAR + (page - 1) * SLOTS_PER_PAGE + slot
 end
 
---- Spell ID in a Call slot, nil when empty, or "<secret>".
+--- Returns the spell ID in a Call slot, nil if it is empty, or "<secret>".
 local function ReadSlot(action)
 	local kind, id = GetActionInfo(action)
 	if IsSecret(kind) or IsSecret(id) then
@@ -104,7 +102,7 @@ local function TestSpells()
 			accepted[#accepted + 1] = {
 				id = id,
 				name = Plain(C_Spell.GetSpellName(id)),
-				-- The tooltip says who the totem reaches and what it doesn't combine with.
+				-- The tooltip says who the totem affects and what it doesn't stack with.
 				description = Try(C_Spell.GetSpellDescription, id).value,
 			}
 		end
@@ -126,7 +124,7 @@ local function TestSpells()
 		}
 	end
 
-	-- The whole player spellbook, so passive talents and every listed rank are included.
+	-- Record the whole spellbook, to include passive talents and every rank that is listed.
 	for line = 1, C_SpellBook.GetNumSpellBookSkillLines() do
 		local info = C_SpellBook.GetSpellBookSkillLineInfo(line)
 		if info then
@@ -155,15 +153,15 @@ end
 -- call: can an addon write a Call slot, in and out of combat?
 -------------------------------------------------------------------------------
 
--- Blocked-action events seen while a write is being tested.
+-- Blocked-action events that fire while a write is being tested.
 local blockedActions = {}
 
--- True between writing the test totem and reading the result. Combat ending in that moment
--- must not restore early, or a write that worked would be recorded as failed.
+-- True from writing the test totem until the result is read. If combat ends in between, the
+-- original must not be restored yet, or a successful write would be recorded as failed.
 local awaitingResult = false
 
---- Finds a filled Call slot that has a second totem to swap in. An empty slot is never
--- used, because there is no known way to empty it again afterwards.
+--- Finds a filled Call slot for which a second totem is available. Empty slots are not used,
+-- because it wasn't known how to empty one again.
 local function FindSwap()
 	for page = 1, #CALL_SPELLS do
 		for slot in ipairs(SLOT_NAMES) do
@@ -180,8 +178,8 @@ local function FindSwap()
 	end
 end
 
---- Puts the original totem back. Keeps the job saved until it is confirmed, so a restore
--- that is blocked in combat, or interrupted by /reload, is finished later.
+--- Restores the original totem. The task stays saved until the result is confirmed, so that it
+-- can be completed later if combat or a /reload interrupts it.
 local function RestoreSlot()
 	local job = TotemMootProbeCharDB.restore
 	if not job then
@@ -289,7 +287,7 @@ local function TestMacro()
 end
 
 -------------------------------------------------------------------------------
--- buffs: who does a totem reach, and what stacks?
+-- buffs: who does a totem affect, and what stacks?
 -------------------------------------------------------------------------------
 
 local function GroupUnits()
@@ -308,8 +306,8 @@ local function GroupUnits()
 	return units
 end
 
---- Helpful auras on a unit: { ["spellID:name"] = { count, values } }.
--- `count` above 1 means separate copies, which is how a stacking buff would show up.
+--- Returns the helpful auras on a unit as { ["spellID:name"] = { count, values } }. A count
+-- above 1 means separate copies, which is how a stacking buff would appear.
 local function ReadBuffs(unit)
 	local buffs = {}
 	for index = 1, 60 do
@@ -409,13 +407,14 @@ local function TestBuffsAfter(label)
 end
 
 -------------------------------------------------------------------------------
--- messages: when are addon messages locked?
+-- messages: when are addon messages restricted?
 -------------------------------------------------------------------------------
 
 local lastLockState
 
---- Records the lock state, and a real send to ourselves, whenever something may have
--- changed it. Whispering ourselves keeps the test out of everyone else's traffic.
+--- Records the restriction state and the result of a test message at each event that may have
+-- changed it. The message is whispered to the player's own character, so no one else receives
+-- it.
 local function CheckMessages(trigger, always)
 	local locked = Try(C_ChatInfo.InChatMessagingLockdown).value
 	if not always and locked == lastLockState then
@@ -481,7 +480,7 @@ local commands = {
 	messages = TestMessages,
 }
 
--- Totem and Call tests need a shaman; the others work on any character.
+-- The totem and Call tests need a shaman. The others work on any character.
 local SHAMAN_ONLY = { spells = true, call = true }
 
 SLASH_TOTEMMOOTPROBE1 = "/mootprobe"
@@ -529,7 +528,7 @@ local function OnEvent(_, event, first, second)
 			RestoreSlot()
 		end
 		CheckMessages(event)
-		-- A lock can begin or end shortly after the event that caused it.
+		-- A restriction can begin or end shortly after the event that caused it.
 		C_Timer.After(1, function()
 			CheckMessages(event .. " +1s")
 		end)

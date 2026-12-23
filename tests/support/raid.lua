@@ -1,7 +1,7 @@
---- Several complete copies of the addon in one pretend raid, each with its own globals.
+--- A simulated raid with several complete copies of the addon, each with its own globals.
 --
--- Messages and roster updates arrive late, in a random but repeatable order, and sending
--- too fast or during a lock is refused, as in the game.
+-- Messages and roster updates are delayed and arrive in an order that is random but repeatable.
+-- As in the game, sending too fast or during a restriction is refused.
 
 local M = {}
 M.__index = M
@@ -17,10 +17,12 @@ local function Copy(value)
 	return copy
 end
 
---- `members` is an array of { first, surname, class, rank, group, addon = false }.
+--- `members` is an array of { first, surname, class, rank, group, version, addon = false }.
 function M.New(members, seed)
 	math.randomseed(seed or 1)
-	local raid = setmetatable({ clock = 1000000, events = {}, order = 0, members = {}, players = {}, sent = 0 }, M)
+	local raid = setmetatable({
+		clock = 1000000, events = {}, order = 0, members = {}, players = {}, saved = {}, sent = 0,
+	}, M)
 	for _, member in ipairs(members) do
 		raid:Join(member)
 	end
@@ -32,7 +34,7 @@ function M:After(delay, action)
 	table.insert(self.events, { at = self.clock + delay, order = self.order, action = action })
 end
 
---- Runs everything due in the next `seconds`.
+--- Runs everything that is due within the next `seconds`.
 function M:Run(seconds)
 	local finish = self.clock + seconds
 	while true do
@@ -61,7 +63,7 @@ function M:SetClock(now)
 	end
 end
 
---- Gives one client the group as it is now.
+--- Updates one client's view of the group.
 local function UpdateRoster(self, player)
 	local c = player.client
 	c.group = Copy(self.members)
@@ -77,7 +79,7 @@ local function UpdateRoster(self, player)
 	end
 end
 
---- Tells one client about the group straight away, ahead of the others.
+--- Updates one client's view of the group immediately, before the others.
 function M:TellRoster(first)
 	UpdateRoster(self, self.players[first])
 	self.players[first].client:Fire("GROUP_ROSTER_UPDATE")
@@ -94,7 +96,8 @@ function M:RosterChanged()
 	end
 end
 
-local function Connect(self, member, savedVariables)
+--- `isReload` is true for /reload and false for a login.
+local function Connect(self, member, savedVariables, isReload)
 	local env = setmetatable({}, { __index = _G })
 	env._G = env
 	local modules = {}
@@ -109,9 +112,9 @@ local function Connect(self, member, savedVariables)
 	player.client, player.ns = env.require("shaman").Start(function(c)
 		player.client = c
 		self.players[member.first] = player
-		c.class = member.class
+		c.class, c.version = member.class, member.version
 		c.now = self.clock
-		c.reloading = savedVariables ~= nil
+		c.reloading = isReload or false
 		env.TotemMootCharDB = savedVariables
 		UpdateRoster(self, player)
 
@@ -171,7 +174,37 @@ end
 function M:Reload(first)
 	local player = self.players[first]
 	player.client:Fire("PLAYER_LOGOUT")
-	Connect(self, self:Member(first), Copy(player.env.TotemMootCharDB))
+	Connect(self, self:Member(first), Copy(player.env.TotemMootCharDB), true)
+end
+
+--- Tells every client that a member's connection changed. Only UNIT_CONNECTION fires, because the
+-- game doesn't promise a GROUP_ROSTER_UPDATE.
+local function ConnectionChanged(self, first)
+	for index, member in ipairs(self.members) do
+		if member.first == first then
+			for _, player in pairs(self.players) do
+				UpdateRoster(self, player)
+				player.client:Fire("UNIT_CONNECTION", "raid" .. index, member.online ~= false)
+			end
+		end
+	end
+end
+
+--- Disconnects a player, who stays in the raid.
+function M:Disconnect(first)
+	local player = self.players[first]
+	player.client:Fire("PLAYER_LOGOUT")
+	self.saved[first] = Copy(player.env.TotemMootCharDB)
+	self.players[first] = nil
+	self:Member(first).online = false
+	ConnectionChanged(self, first)
+end
+
+--- Logs a disconnected player back in.
+function M:Reconnect(first)
+	self:Member(first).online = true
+	Connect(self, self:Member(first), self.saved[first], false)
+	ConnectionChanged(self, first)
 end
 
 function M:Member(first)
@@ -198,12 +231,13 @@ function M:Edit(editor, shaman, element, key)
 	return self.players[editor].ns.Group.Edit(shaman .. " " .. member.surname, element, key)
 end
 
---- What one client believes about everyone in the group, as text.
-function M:View(first)
+--- Returns the plan as one client has it, as text.
+function M:View(first, isIncluded)
 	local lines = {}
 	local group = self.players[first].ns.Group.Shown()
 	for _, shaman in ipairs(group.roster.shamans) do
-		for _, element in ipairs({ "earth", "fire", "water", "air" }) do
+		local included = not isIncluded or isIncluded(shaman.name)
+		for _, element in ipairs(included and { "earth", "fire", "water", "air" } or {}) do
 			local cell = group.plan:Cell(shaman.name, element)
 			if cell then
 				lines[#lines + 1] = table.concat({ shaman.name, element, cell.totem, cell.by, cell.at }, " ")

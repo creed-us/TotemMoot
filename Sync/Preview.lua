@@ -1,6 +1,6 @@
 local _, ns = ...
 
---- A made-up raid for trying the board without a group: /moot test.
+--- The example raid shown by /moot test, for trying the board without a group.
 
 local Preview = {}
 ns.Preview = Preview
@@ -9,16 +9,19 @@ local Roster = ns.Roster
 
 local OWN_CHOICE = ns.Assignments.OWN_CHOICE
 
--- Four groups set up as raids tend to be: Enhancement with the melee, Elemental with the
--- casters and Restoration everywhere else. The player joins the melee as a healer, with
--- nothing assigned yet. The plan has the usual mistakes, one for each kind of warning:
---   Flametongue would overwrite Windfury
---   Strength of Earth is assigned twice
---   Disease Cleansing was given to a healer who hasn't learned it
--- No example shaman tanks, but the board shows that role like any other.
+-- Four raid groups with a typical layout: Enhancement shamans with melee, Elemental with
+-- casters, and Restoration in the remaining groups. The player is added to the melee group as a
+-- healer with nothing assigned. The plan contains one example of each warning:
+--
+--   exclusive  Flametongue and Windfury are both assigned
+--   duplicate  Strength of Earth is assigned twice
+--   unknown    Disease Cleansing is assigned to a healer who hasn't learned it
+--
+-- One shaman doesn't follow group assignments and one doesn't have the addon. None of the
+-- shamans has the tank role, which the board also supports.
 local SHAMANS = {
 	-- Melee
-	{ name = "Stormhoof Ashmane", group = 1, role = "DAMAGER", addon = true,
+	{ name = "Stormhoof Ashmane", group = 1, role = "DAMAGER", addon = true, ignores = true,
 		air = "windfury", earth = "strength", fire = "searing" },
 	-- Hunters and more melee
 	{ name = "Tidecaller Reedwind", group = 2, role = "HEALER", addon = true,
@@ -33,14 +36,15 @@ local SHAMANS = {
 		earth = "tremor", water = "diseasecleansing", fire = OWN_CHOICE },
 }
 
---- Shown until the player picks one. Its recommendations are partly covered in the example.
+--- The encounter selected until the player picks one. The example plan covers part of its
+-- recommendations.
 Preview.ENCOUNTER = 3349 -- The Wild King
 
 function Preview.Create()
 	local me = Roster.UnitFullName("player") or "You"
 	local now = GetServerTime()
 	local roster = { members = {}, shamans = {}, me = me, inGroup = true, inRaid = true }
-	local plan, known = ns.Assignments.New(), {}
+	local plan, known, notFollowing = ns.Assignments.New(), {}, {}
 
 	local function Add(name, group, rank, role, isShaman)
 		local member = { name = name, group = group, rank = rank, role = role, online = true, isShaman = isShaman }
@@ -65,6 +69,7 @@ function Preview.Create()
 				plan:Set(name, element, entry[element], index % 2 == 0 and "Emberfist Duskhorn" or me, now - index * 95)
 			end
 		end
+		notFollowing[name] = entry.ignores
 		if entry.addon then
 			known[name] = {}
 			for key in pairs(ns.Totems.byKey) do
@@ -72,5 +77,5 @@ function Preview.Create()
 			end
 		end
 	end
-	return { roster = roster, plan = plan, known = known }
+	return { roster = roster, plan = plan, known = known, notFollowing = notFollowing, versions = {} }
 end

@@ -1,7 +1,7 @@
 local _, ns = ...
 
---- The "Fill gaps" button on the raid board, and the list of changes it suggests. Nothing is
--- assigned until the list is accepted.
+--- The Fill gaps button and the panel with its suggested changes. Changes are made only when the
+-- player clicks Accept.
 
 local FillGaps = {}
 ns.FillGaps = FillGaps
@@ -11,16 +11,19 @@ local EncounterStrip, Group, Widgets = ns.EncounterStrip, ns.Group, ns.Widgets
 
 local WIDTH, HEIGHT, LINE_HEIGHT = 480, 320, 20
 local NAME_WIDTH = 150
-local RECHECK_DELAY = 1 -- seconds Accept is off after the list changed by itself
+local RECHECK_DELAY = 1 -- seconds for which Accept is disabled after the suggestions change by themselves
 
 local button, popup
 
---- What to do now: the changes, the needs that can't be met, and a text that differs
--- whenever they do.
+--- Returns the suggested changes, the needs that can't be met, and a string that identifies this
+-- combination. The string is used to detect when the suggestions change.
 local function Suggest()
 	local group = Group.Shown()
 	local encounter = EncounterStrip.Selected()
-	local changes, unmet = ns.Suggest.Fill(encounter, group.roster, group.plan, group.known, Group.CanEdit)
+	local changes, unmet = ns.Suggest.Fill(encounter, group.roster, group.plan, group.known,
+		Group.CanEdit, function(name)
+			return (Group.IgnoresAssignments(name, group.roster.me))
+		end)
 	local parts = { encounter.id, tostring(Group.IsPreview()) }
 	for _, change in ipairs(changes) do
 		parts[#parts + 1] = ("%s:%s:%s:%s"):format(
@@ -32,7 +35,7 @@ local function Suggest()
 	return changes, unmet, table.concat(parts, ";")
 end
 
---- "Tremor, group 2, 4": one entry per totem.
+--- Lists unmet needs with one entry per totem, such as "Tremor, group 2, 4".
 local function UnmetTexts(unmet, inRaid)
 	local texts, groups = {}, {}
 	for _, need in ipairs(unmet) do
@@ -117,7 +120,7 @@ local function Draw(changes, unmet)
 	list:SetHeight(math.max(1, count * LINE_HEIGHT))
 end
 
---- Shows what Suggest returned, if it isn't what the list already says.
+--- Updates the panel if the suggestions are different from the ones shown.
 local function RefreshPopup(changes, unmet, summary)
 	if summary == popup.summary then
 		return
@@ -128,7 +131,8 @@ local function RefreshPopup(changes, unmet, summary)
 	Draw(changes, unmet)
 	popup.accept:SetEnabled(isNew and #changes > 0)
 	if not isNew then
-		-- It changed under the mouse, so leave time to notice.
+		-- The suggestions changed while the panel was open. Disable Accept briefly so that the
+		-- player doesn't accept something they haven't seen.
 		C_Timer.After(RECHECK_DELAY, function()
 			if popup.summary == summary then
 				popup.accept:SetEnabled(#changes > 0)
@@ -161,7 +165,7 @@ local function CreatePopup(parent)
 	return popup
 end
 
---- Called whenever the board is redrawn.
+--- Updates the button and the panel. Called each time the board is redrawn.
 function FillGaps.Refresh()
 	local canFill = false
 	if EncounterStrip.Selected() then
@@ -184,7 +188,7 @@ function FillGaps.Refresh()
 	end
 end
 
---- Returns the button, for the board to place.
+--- Creates the button and returns it. The board positions it.
 function FillGaps.Create(parent)
 	popup = CreatePopup(parent)
 	button = Widgets.NewButton(parent, 90, L.FILL_BUTTON, function()

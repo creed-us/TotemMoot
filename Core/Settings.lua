@@ -1,53 +1,71 @@
 local _, ns = ...
 
---- Saved variables: creation and defaults.
+--- Creates the saved variables and fills in defaults.
 --
--- `account` is shared by every character. `character` holds personal choices such as totem
--- order. Other files read ns.Settings.account and ns.Settings.character, never the globals.
+-- `account` applies to every character. `character` holds per-character choices such as totem
+-- order. Other files use ns.Settings.account and ns.Settings.character instead of the globals.
 
 local Settings = {}
 ns.Settings = Settings
 
---- Bump when the saved layout changes, and add the matching upgrade step then.
-Settings.SCHEMA = 1
+--- Increase this when the layout of the saved data changes, and add an upgrade step for the old
+-- layout.
+Settings.SCHEMA = 2
 
---- See Core/Options.lua.
+--- Core/Options.lua describes how options work.
 Settings.DEFAULT_OPTIONS = {
-	groupByEffect = true, -- in every totem menu: raid, group, then the rest
-	hideUnlearned = false, -- leave out totems the shaman is known not to have
-	totemsByGroup = true, -- recommended group-only totems go beside each raid group
+	groupByEffect = true, -- divide totem menus into Raid, Group and Damage & Utility
+	hideUnlearned = false, -- hide totems the shaman hasn't learned
+	totemsByGroup = true, -- show group-only recommendations in each raid group's heading
 	shiftOwnChoice = false, -- shift-click a slot on the raid board to set Own choice
-	announceChanges = true, -- a line of chat when someone changes our totems
+	announceChanges = true, -- print a chat message when someone changes this character's totems
+	ignoreQueued = true, -- don't use assignments made in battlegrounds
+	selectHovered = false, -- select a boss when the leader or an assistant points at it
+	selectNext = false, -- select the next boss when the selected one dies
+	readyCheck = "off", -- "essentials" or "all" lists missing totems during a ready check; "essentials" is shown as Basic
+	rememberPosition = false, -- open the window where it was last time
 	minimapButton = false,
-	minimapTab = "last", -- the tab it opens; see Options.CHOICES
+	minimapTab = "last", -- the tab the minimap button opens; see Options.CHOICES
+}
+
+--- Options with a separate value for each character.
+Settings.DEFAULT_CHARACTER_OPTIONS = {
+	-- Whose assignments to use; see Core/Trust.lua.
+	followInRaid = { leader = true, assistants = true, guild = false, friends = false, trusted = true },
+	followInGroup = { leader = true, guild = false, friends = false, trusted = true },
 }
 
 local ACCOUNT_DEFAULTS = {
 	schema = Settings.SCHEMA,
 	options = Settings.DEFAULT_OPTIONS,
-	-- encounter: the ID of the one picked on the raid board, if any
+	trusted = { players = {}, guilds = {} }, -- [name in lowercase] = name; see Core/Trust.lua
+	-- encounter: ID of the encounter selected on the raid board, or nil
 	minimapAngle = 200, -- degrees, counterclockwise from the right
+	-- windowPosition: { left, top }, saved only if the "rememberPosition" option is on
 }
 
--- Nothing here lets the addon change a macro or a Call: `manage` is empty and `call.page`
--- is 0 until the player turns something on.
+-- With these defaults the addon doesn't write any macro or Call: `manage` is empty and
+-- `call.page` is 0.
 local CHARACTER_DEFAULTS = {
 	schema = Settings.SCHEMA,
 	order = { "air", "earth", "water", "fire" },
-	picks = {}, -- [element] = totem key; missing means no preference
-	manage = {}, -- [macro kind] = true when the player opted in
-	notInSequence = {}, -- [element] = true when left out of the sequence macro
+	picks = {}, -- [element] = totem key, or nil for no preference
+	manage = {}, -- [macro kind] = true if the player has turned that macro on
+	notInSequence = {}, -- [element] = true if left out of the sequence macro
 	sequenceReset = "combat/15",
-	macros = {}, -- [macro kind] = what we last wrote; see Output/MacroWriter.lua
-	followGroup = true, -- group assignments come before `picks`, for whatever is opted into
-	-- The group's plan, to survive /reload. `agreed` has the rows as others know them, for
-	-- those where we have edits still to send. See Sync/Group.lua.
-	group = { rows = {}, agreed = {}, savedAt = 0 },
+	macros = {}, -- [macro kind] = the last text written; see Output/MacroWriter.lua
+	options = Settings.DEFAULT_CHARACTER_OPTIONS,
+	paused = false, -- true while the player uses only their own totems
+	-- The group's plan, saved so that it survives /reload. `agreed` holds the last rows the
+	-- group is known to have, for shamans with edits that haven't been sent. See
+	-- Sync/Group.lua. `editors` and `guilds` hold what is known about other members; see
+	-- Core/Trust.lua.
+	group = { rows = {}, agreed = {}, editors = {}, guilds = {}, savedAt = 0 },
 	call = { page = 0, written = {}, previous = {} }, -- see Output/CallWriter.lua
 }
 
---- Fills in whatever `saved` is missing, without touching values already there.
--- Tables are copied, so saved data never shares a table with the defaults.
+--- Adds missing values to `saved` and leaves existing ones alone. Tables are copied, so that
+-- saved data never shares a table with the defaults.
 function Settings.ApplyDefaults(saved, defaults)
 	if type(saved) ~= "table" then
 		saved = {}
@@ -62,8 +80,26 @@ function Settings.ApplyDefaults(saved, defaults)
 	return saved
 end
 
---- Call once the client has loaded our saved variables (ADDON_LOADED).
+--- Converts data saved by an older version.
+local function Upgrade(saved)
+	if type(saved) ~= "table" or saved.schema == Settings.SCHEMA then
+		return
+	end
+	-- Up to 1.0.0-beta2, group assignments were either used or not, whoever made them.
+	if saved.followGroup == false then
+		saved.options = {
+			followInRaid = { leader = false, assistants = false },
+			followInGroup = { leader = false },
+		}
+	end
+	saved.followGroup = nil
+	saved.schema = Settings.SCHEMA
+end
+
+--- Call once, on ADDON_LOADED.
 function Settings.Initialize()
+	Upgrade(TotemMootDB)
+	Upgrade(TotemMootCharDB)
 	TotemMootDB = Settings.ApplyDefaults(TotemMootDB, ACCOUNT_DEFAULTS)
 	TotemMootCharDB = Settings.ApplyDefaults(TotemMootCharDB, CHARACTER_DEFAULTS)
 

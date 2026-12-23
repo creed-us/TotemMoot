@@ -22,7 +22,7 @@ function TestToc:testEveryListedFileExists()
 	end
 end
 
---- A missing texture shows as a green square in the game, without an error.
+--- The game shows a missing texture as a green square and doesn't raise an error.
 function TestToc:testTheLogoExistsAndSuitsTheGame()
 	local path = ReadAll(TOC):match("## IconTexture: ([^\r\n]+)")
 	local ns = client.New():Load("TotemMoot", client.TocFiles(TOC))
@@ -40,12 +40,25 @@ function TestToc:testTargetsForeverOnly()
 	lu.assertStrContains(text, "## AllowLoadGameType: forever")
 end
 
---- The packager fills this in from the git tag; a typed-in number would go stale.
+--- The packager replaces this with the git tag. A fixed number would go out of date.
 function TestToc:testVersionComesFromThePackager()
 	lu.assertStrContains(ReadAll(TOC), "## Version: @project-version@")
 end
 
---- The client calls this global by name, so a rename would break the menu entry silently.
+function TestToc:testTheKeyBindingWorksAndHasNoDefaultKey()
+	local text = ReadAll("Bindings.xml")
+	client.New():Load("TotemMoot", client.TocFiles(TOC))
+	local name = text:match('<Binding name="([%u_]+)"')
+	lu.assertIsString(_G["BINDING_NAME_" .. name], "the name shown in the game's options")
+	lu.assertNotStrContains(text, "default=")
+	lu.assertIsFunction(_G[text:match("([%w_]+)%(%)")])
+	for _, path in ipairs(client.TocFiles(TOC)) do
+		lu.assertNotEquals(path, "Bindings.xml", "the game would load it twice")
+	end
+end
+
+--- The client calls this function by name. If it is renamed, the menu entry stops working
+-- without an error.
 function TestToc:testCompartmentFunctionExists()
 	local name = ReadAll(TOC):match("## AddonCompartmentFunc: (%S+)")
 	client.New():Load("TotemMoot", client.TocFiles(TOC))

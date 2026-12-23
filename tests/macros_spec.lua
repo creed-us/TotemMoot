@@ -156,7 +156,7 @@ function TestMacros:testTheNameAndIconPopupDelaysTheWrite()
 	lu.assertEquals(self.client:Macro("Moot Earth"), STRENGTH)
 end
 
---- If the game stores text slightly differently, that isn't the player editing it.
+--- A difference introduced by the game when saving must not count as an edit by the player.
 function TestMacros:testTextTheGameAltersIsNotTreatedAsAnEdit()
 	local original = CreateMacro
 	CreateMacro = function(name, icon, body, perCharacter)

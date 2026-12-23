@@ -1,16 +1,16 @@
 local _, ns = ...
 
---- Reads who is in the group.
+--- Reads the group roster.
 --
--- Names on WoW: Forever are a first name and a surname, with no realm. UnitName returns
--- the two separately. We always use "First Surname", which is how Blizzard joins them.
+-- Characters in WoW: Forever have a first name and a surname, and no realm. UnitName returns
+-- them separately. The addon uses "First Surname" throughout, as Blizzard's interface does.
 
 local Roster = {}
 ns.Roster = Roster
 
 Roster.LEADER, Roster.ASSISTANT, Roster.MEMBER = 2, 1, 0
 
---- "First Surname", or nil while the client is still loading that player.
+--- Returns "First Surname", or nil if the client hasn't loaded that player's name yet.
 function Roster.UnitFullName(unit)
 	local first, surname = UnitName(unit)
 	if issecretvalue(first) or issecretvalue(surname) or not first or first == UNKNOWNOBJECT then
@@ -32,6 +32,7 @@ local function Add(roster, unit, rank, group)
 	local role = UnitGroupRolesAssigned(unit)
 	local member = {
 		name = name,
+		unit = unit,
 		rank = rank,
 		group = group,
 		role = not issecretvalue(role) and role ~= "NONE" and role or nil,
@@ -44,12 +45,13 @@ local function Add(roster, unit, rank, group)
 	end
 end
 
---- Takes a fresh look at the group. Returns:
---   members   [name] = { name, rank, group, role, online, isShaman }, where role is "TANK",
+--- Reads the current group. Returns a table with:
+--   members   [name] = { name, unit, rank, group, role, online, isShaman }. `role` is "TANK",
 --             "HEALER", "DAMAGER" or nil
---   shamans   array of those who are shamans, by group and then name
+--   shamans   array of the members who are shamans, sorted by group and then name
 --   me, inGroup, inRaid
---   isLoading true when someone was left out because the client doesn't have their name yet
+--   isQueued  true in a battleground or any other group formed through a queue
+--   isLoading true if a member was skipped because the client hasn't loaded their name
 function Roster.Read()
 	local roster = {
 		members = {},
@@ -57,6 +59,7 @@ function Roster.Read()
 		me = Roster.UnitFullName("player"),
 		inGroup = IsInGroup(),
 		inRaid = IsInRaid(),
+		isQueued = IsInGroup(LE_PARTY_CATEGORY_INSTANCE),
 	}
 	if roster.inRaid then
 		for index = 1, GetNumGroupMembers() do
@@ -78,13 +81,13 @@ function Roster.Read()
 	return roster
 end
 
---- The member a message came from, or nil. Senders can be written "First Surname" or
+--- Returns the member who sent a message, or nil. The game writes senders as "First Surname" or
 -- "First-Surname".
 function Roster.Resolve(roster, sender)
 	return roster.members[(sender:gsub("%-", " "))]
 end
 
---- The first name, unless someone else in the group has the same one.
+--- Returns the first name, or the full name if another member has the same first name.
 function Roster.ShortName(roster, name)
 	local first = name:match("^%S+")
 	for other in pairs(roster.members) do
@@ -95,7 +98,7 @@ function Roster.ShortName(roster, name)
 	return first
 end
 
---- True for the leader, and in a raid also for assistants.
+--- True for the group leader, and for assistants in a raid.
 function Roster.IsLeading(roster, name)
 	local member = roster.members[name]
 	if not member then
@@ -104,8 +107,8 @@ function Roster.IsLeading(roster, name)
 	return member.rank == Roster.LEADER or roster.inRaid and member.rank == Roster.ASSISTANT
 end
 
---- Whether `editorName` may change `shamanName`'s totems: their own, or anyone's for the
--- leader and, in a raid, assistants.
+--- True if `editorName` may change `shamanName`'s totems. Shamans may change their own. The
+-- leader, and assistants in a raid, may change anyone's.
 function Roster.CanEdit(roster, editorName, shamanName)
 	local editor, shaman = roster.members[editorName], roster.members[shamanName]
 	if not editor or not shaman or not shaman.isShaman then

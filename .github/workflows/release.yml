@@ -1,7 +1,8 @@
 name: Release
 
-# Pushing a version tag such as v1.0.0 or v1.0.0-beta1 runs the tests, then packages.
-# CurseForge upload also needs X-Curse-Project-ID in the TOC and the CF_API_KEY secret.
+# Runs when a version tag such as v1.0.0 or v1.0.0-rc1 is pushed. Tests the addon, then
+# packages it and uploads it to GitHub and CurseForge. The CurseForge upload needs
+# X-Curse-Project-ID in the TOC and the CF_API_KEY secret.
 on:
     push:
         tags:
@@ -21,8 +22,16 @@ jobs:
               with:
                   fetch-depth: 0
 
+            # The packager publishes any tag without "alpha" or "beta" as a finished release. The
+            # change made here also publishes release candidates as betas. If the packager's check
+            # is ever reworded, grep stops the release.
             - name: Package and release
-              uses: BigWigsMods/packager@v2
               env:
                   CF_API_KEY: ${{ secrets.CF_API_KEY }}
                   GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  packager="$RUNNER_TEMP/release.sh"
+                  curl -fsSL https://raw.githubusercontent.com/BigWigsMods/packager/v2/release.sh -o "$packager"
+                  sed -i 's/elif \[\[ "${tag,,}" == \*"beta"\* \]\]/elif [[ "${tag,,}" =~ beta|-rc ]]/' "$packager"
+                  grep -q 'elif \[\[ "${tag,,}" =~ beta|-rc \]\]' "$packager"
+                  bash "$packager"

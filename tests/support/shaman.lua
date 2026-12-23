@@ -1,7 +1,6 @@
 ---@diagnostic disable: lowercase-global
---- A pretend shaman: spells, macros and Call slots that behave as recorded in
--- docs/IN_GAME_RESULTS.md. Writing in combat raises an error, so any code path that
--- forgets to wait fails its test.
+--- A simulated shaman, with spells, macros and Call slots that behave as measured in the game.
+-- Writing in combat raises an error, so a test fails if the addon doesn't wait.
 
 local client = require("client")
 
@@ -18,8 +17,9 @@ local SPELLS = {
 }
 local COOLDOWNS = { [8177] = 15000 }
 
---- Starts the addon, logged in, with the window code loaded.
--- `before(c)` can change the client before anything loads, for example to put it in a group.
+--- Starts the addon for a shaman who has just logged in, with the window code loaded.
+-- `before(c)` can change the client before anything loads, for example to put the player in a
+-- group.
 function M.Start(before)
 	local c = client.New()
 	if before then
@@ -27,7 +27,7 @@ function M.Start(before)
 	end
 	c.macros = {} -- array of { name, body }, sorted by name as the game does
 	c.slots = {} -- [action] = spell ID
-	c.writes = 0 -- macro and Call writes
+	c.writes = 0 -- number of macro and Call writes
 	c.forgotten = {} -- [first rank] = true for totems not learned
 	c.calls = { [66842] = true, [66843] = true }
 
@@ -119,9 +119,9 @@ function M.Start(before)
 			if self.macros[index].name == name then table.remove(self.macros, index) end
 		end
 	end
-	--- Opens Blizzard's macro window with a macro of the player's own selected.
+	--- Opens the game's macro window with one of the player's own macros selected.
 	function c:OpenMacroWindow()
-		self:SetMacro("A mine", "/dance") -- sorts first, so its position never changes
+		self:SetMacro("A mine", "/dance") -- sorts first, so its index doesn't change
 		MacroFrame, MacroPopupFrame, MacroFrameText =
 			client.NewWidget(), client.NewWidget(), client.NewWidget()
 		MacroPopupFrame:Hide()

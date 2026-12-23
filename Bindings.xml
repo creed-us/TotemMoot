@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="TOTEMMOOT_TOGGLE" category="Totem Moot">
+		TotemMoot_Toggle()
+	</Binding>
+</Bindings>

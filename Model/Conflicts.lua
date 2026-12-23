@@ -1,16 +1,16 @@
 local _, ns = ...
 
---- Finds assignments that waste a totem. No game calls.
+--- Finds clashing and wasted assignments. This file makes no game calls.
 
 local Conflicts = {}
 ns.Conflicts = Conflicts
 
 local Totems = ns.Totems
 
--- When a cell has several problems, the first of these is the one shown.
+-- If a slot has more than one problem, the one with the lowest number is reported.
 local PRIORITY = { unknown = 1, avoid = 2, duplicate = 3, exclusive = 4 }
 
---- Returns 1 if this totem had no problem until now, otherwise 0.
+--- Records a problem. Returns 1 if the slot had none before, otherwise 0.
 local function Mark(found, name, element, problem)
 	found[name] = found[name] or {}
 	local current = found[name][element]
@@ -20,7 +20,7 @@ local function Mark(found, name, element, problem)
 	return current and 0 or 1
 end
 
---- Whether some players could be covered by both totems.
+--- True if some players are within reach of both totems.
 local function Overlap(a, b)
 	return a.shaman.group == b.shaman.group or a.totem.reach == "raid" and b.totem.reach == "raid"
 end
@@ -29,26 +29,30 @@ local function Excludes(a, b)
 	return a.excludes ~= nil and a.excludes[b.key] or b.excludes ~= nil and b.excludes[a.key] or false
 end
 
---- `shamans` is an array of { name, group }. `known[name]` is a set of totem keys, or nil
--- when we don't know what that shaman has learned. `avoid` is an optional set of totem keys
--- that do harm on the chosen encounter.
+--- Finds the problems in a plan.
 --
--- Returns found[name][element] = { kind, other = the other shaman, totem = their totem },
--- and the number of totems with a problem. Kinds:
---   unknown    the shaman hasn't learned it
---   avoid      it does harm on this encounter
---   duplicate  another shaman's copy covers the same players
---   exclusive  the two replace each other, so only the last one placed works
+--   shamans  array of { name, group, online }
+--   known    [name] = set of totem keys, or nil if that shaman's totems aren't known
+--   avoid    optional set of totem keys to avoid on the selected encounter
+--
+-- Returns two values: found[name][element] = { kind, other = the other shaman, totem = their
+-- totem }, and the number of slots with a problem. Kinds:
+--   unknown    the shaman hasn't learned the totem
+--   avoid      the totem makes this encounter harder
+--   duplicate  another shaman's copy already covers the same players
+--   exclusive  the two totems overwrite each other
 function Conflicts.Find(shamans, assignments, known, avoid)
-	local found, count, placed = {}, 0, {}
+	local found, count = {}, 0
+	local placed = {} -- totems that can take effect; leaves out offline shamans and totems they haven't learned
 
 	for _, shaman in ipairs(shamans) do
 		for _, element in ipairs(Totems.ELEMENTS) do
 			local key = assignments:Totem(shaman.name, element)
 			if key then
-				placed[#placed + 1] = { shaman = shaman, element = element, totem = Totems.byKey[key] }
 				if known[shaman.name] and not known[shaman.name][key] then
 					count = count + Mark(found, shaman.name, element, { kind = "unknown" })
+				elseif shaman.online ~= false then
+					placed[#placed + 1] = { shaman = shaman, element = element, totem = Totems.byKey[key] }
 				end
 				if avoid and avoid[key] then
 					count = count + Mark(found, shaman.name, element, { kind = "avoid" })
@@ -64,7 +68,7 @@ function Conflicts.Find(shamans, assignments, known, avoid)
 			if a.totem == b.totem then
 				kind = a.totem.shared and "duplicate"
 			elseif Excludes(a.totem, b.totem) then
-				kind = "exclusive" -- one shaman's own Fire and Air totems can clash this way too
+				kind = "exclusive" -- also applies to one shaman's own Fire and Air totems
 			end
 			if kind and Overlap(a, b) then
 				count = count

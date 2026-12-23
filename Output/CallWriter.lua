@@ -1,22 +1,22 @@
 local _, ns = ...
 
---- Puts the player's totems into the one Call spell they opted into, if any.
+--- Fills the Call spell the player has selected.
 --
--- We remember `previous` (what was in each slot before us) and `written` (what we put
--- there). Turning this off, or choosing another Call, puts the previous totems back,
--- except in slots the player has changed since.
+-- `previous` stores the contents of each slot before the addon changed it, and `written` stores
+-- what the addon put there. When the player turns the feature off or selects another Call, the
+-- previous totems are restored, except in slots the player has changed in the meantime.
 
 local CallWriter = {}
 ns.CallWriter = CallWriter
 
 local Totems = ns.Totems
 
---- Call of the Elements, Ancestors and Spirits.
+--- Call of the Elements, Call of the Ancestors, Call of the Spirits
 CallWriter.SPELLS = { 66842, 66843, 66844 }
 
 local BUTTONS_PER_BAR = 12
 local SLOTS_PER_PAGE = 4
-local EMPTY = 0 -- writing spell 0 clears a slot, as the game's own totem flyout does
+local EMPTY = 0 -- writing spell 0 clears a slot; the game's own totem flyout does the same
 
 local function Saved()
 	return ns.Settings.character.call
@@ -28,7 +28,7 @@ local function Action(page, element)
 		+ Totems.SLOT[element]
 end
 
---- Spell in a slot, EMPTY, or nil when the game won't say.
+--- Returns the spell ID in a slot, EMPTY, or nil if the client doesn't provide it.
 local function Read(page, element)
 	local kind, id = GetActionInfo(Action(page, element))
 	if issecretvalue(kind) or issecretvalue(id) then
@@ -50,13 +50,16 @@ function CallWriter.IsKnown(page)
 	return C_SpellBook.IsSpellKnown(CallWriter.SPELLS[page])
 end
 
---- What is going on with one element of the chosen Call:
---   off, nopick, unknown
+--- Returns the state of one element in the selected Call, and the spell ID the slot should have,
+-- if there is one. States:
+--
+--   off         no Call is selected
+--   nopick      no totem is chosen for this element
+--   unknown     the totem hasn't been learned
 --   notallowed  the game doesn't accept this totem in a Call
---   ok
---   pending     will be written at the next opportunity
---   changed     the player has since put something else in the slot
--- Also returns the spell ID it should hold, when there is one.
+--   ok          the slot is up to date
+--   pending     the slot will be written at the next update
+--   changed     the player has put a different totem in the slot
 function CallWriter.State(element)
 	local saved = Saved()
 	if saved.page == 0 then
@@ -77,8 +80,7 @@ function CallWriter.State(element)
 	return Read(saved.page, element) == spell and "ok" or "changed", spell
 end
 
---- Brings the chosen Call up to date.
--- Only call through ns.Apply, which waits for combat to end.
+--- Updates the selected Call. Only call this through ns.Apply, which waits for combat to end.
 function CallWriter.Sync()
 	local saved = Saved()
 
@@ -99,7 +101,8 @@ function CallWriter.Sync()
 		elseif state == "pending" then
 			local current = Read(saved.page, element)
 			if current then
-				-- Anything we didn't put there is the player's own, so it's what to restore.
+				-- A totem the addon didn't write was put there by the player, so it is the one
+				-- to restore.
 				if current ~= saved.written[element] then
 					saved.previous[element] = current
 				end
@@ -113,7 +116,7 @@ function CallWriter.Sync()
 	saved.active = saved.page
 end
 
---- The player asked for their own changes to the Call to be replaced.
+--- Replaces the player's own changes to the Call. Call this after they confirm it.
 function CallWriter.Reapply()
 	for _, element in ipairs(Totems.ELEMENTS) do
 		if CallWriter.State(element) == "changed" then

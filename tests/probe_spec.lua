@@ -1,10 +1,9 @@
---- The probe changes a real Call slot and macro list for a moment, so the parts that put
--- things back are worth testing even though the addon itself is throwaway.
+--- Tests that the probe restores the Call slot and macros it changes.
 
 local lu = require("luaunit")
 local client = require("client")
 
-local SLOT = 133 -- first action of the Call bar when it is bar 12
+local SLOT = 133 -- first action of the Call bar when it is on bar 12
 
 TestProbe = {}
 

@@ -1,19 +1,20 @@
 local _, ns = ...
 
---- Raid encounters and the totems that help on each.
+--- Raid encounters and the totems recommended for each.
 --
--- `counters[totem]` lists the boss's spells which that totem removes or reduces. They come
--- from the type, school and mechanic in Forever's own spell data (checked 2026-12-22), so a
--- totem is listed only where a named spell calls for it. An encounter without `counters` has
--- no such spell: mostly Physical, Shadow or Arcane damage.
+-- `counters[totem]` lists the boss's spells that the totem removes or reduces. They were taken
+-- from the dispel type, school and mechanic in Forever's spell data on 2026-12-22. An encounter
+-- without `counters` has no spell a totem can counter; most of its damage is Physical, Shadow
+-- or Arcane.
 --
 -- Fields:
---   avoid  like `counters`, for totems that do harm here. This is player knowledge, not data
+--   avoid  same format as `counters`, for totems that make the encounter harder. These come from
+--          players' experience, not from spell data
 --   id     the game's encounter ID
---   npcs   creature IDs that belong to it, to recognise it from the player's target
---   also   other names people may search for
+--   npcs   creature IDs, used to recognize the encounter from the player's target
+--   also   alternative names, used by the search
 --
--- `instance` is the instanceID that GetInstanceInfo() returns.
+-- `instance` is the instance ID returned by GetInstanceInfo().
 
 local Encounters = {}
 ns.Encounters = Encounters
@@ -34,7 +35,7 @@ Encounters.ZONES = {
 					natureresist = { 1258971 }, -- Mycosis
 				},
 				avoid = {
-					diseasecleansing = { 1258971 }, -- players choose when Mycosis comes off
+					diseasecleansing = { 1258971 }, -- players time the removal of Mycosis themselves
 				},
 			},
 			{
@@ -151,6 +152,7 @@ Encounters.ZONES = {
 			},
 			{
 				id = 3485, name = "Ravus and Darlissa", npcs = { 259905, 259906 },
+				also = "Torment of the Sayaad",
 			},
 			{
 				id = 3490, name = "Sonya Darkhallow", npcs = { 259912 },
@@ -177,7 +179,8 @@ Encounters.ZONES = {
 	},
 }
 
---- Worth having on any encounter. Each entry is a list of alternatives: one of them is enough.
+--- Totems recommended on every encounter. Each entry is a list of alternatives, of which one is
+-- needed.
 Encounters.ALWAYS = {
 	{ "windfury", "flametongue" },
 	{ "graceofair" },
@@ -185,7 +188,10 @@ Encounters.ALWAYS = {
 	{ "manaspring" },
 }
 
--- The order in which counters are listed.
+--- The basic totems: the entries of Encounters.ALWAYS that every raid needs, by their first totem.
+local ESSENTIAL = { windfury = true, graceofair = true, strength = true }
+
+-- Display order of counters.
 local COUNTERS = {
 	"tremor", "poisoncleansing", "diseasecleansing", "natureresist", "fireresist", "frostresist",
 }
@@ -195,6 +201,7 @@ Encounters.byId = {}
 Encounters.byNPC = {} -- [creature ID] = encounter
 for _, zone in ipairs(Encounters.ZONES) do
 	for _, encounter in ipairs(zone.encounters) do
+		encounter.zone = zone
 		Encounters.byId[encounter.id] = encounter
 		for _, npc in ipairs(encounter.npcs) do
 			Encounters.byNPC[npc] = encounter
@@ -212,18 +219,18 @@ local function InOrder(set)
 	return keys
 end
 
---- The totems that counter something here, as an array of keys.
+--- Returns an array with the keys of the totems that counter something on this encounter.
 function Encounters.Counters(encounter)
 	return InOrder(encounter.counters)
 end
 
---- Advice for this encounter: an array of { keys = alternatives, spells, avoid }. First those
--- always worth having, then those with `spells`, which counter the boss. The ones to avoid
--- come last.
+--- Returns the recommendations for an encounter as an array of { keys = alternatives, spells,
+-- avoid }. The order is: totems recommended everywhere, totems that counter the boss (these
+-- have `spells`), then totems to avoid.
 function Encounters.Advice(encounter)
 	local list = {}
 	for _, keys in ipairs(Encounters.ALWAYS) do
-		list[#list + 1] = { keys = keys }
+		list[#list + 1] = { keys = keys, isEssential = ESSENTIAL[keys[1]] }
 	end
 	for _, key in ipairs(Encounters.Counters(encounter)) do
 		list[#list + 1] = { keys = { key }, spells = encounter.counters[key] }
@@ -234,14 +241,15 @@ function Encounters.Advice(encounter)
 	return list
 end
 
---- True if each raid group needs its own copy.
+--- True if the totem has to be assigned once per raid group.
 function Encounters.IsPerGroup(advice)
 	return not advice.avoid and ns.Totems.byKey[advice.keys[1]].reach ~= "raid"
 end
 
---- Encounters matching every word of `text`, by zone: an array of { zone, encounters }.
--- Looks at encounter, zone and totem names. `totemName(key)` returns a totem's name. The zone
--- with instance ID `here` comes first.
+--- Returns the encounters that match every word of `text`, grouped by zone, as an array of {
+-- zone, encounters }. The search covers encounter names, zone names and the names of
+-- recommended totems. `totemName(key)` must return a totem's name. The zone with instance ID
+-- `here` is listed first.
 function Encounters.Search(text, totemName, here)
 	local results = {}
 	for _, zone in ipairs(Encounters.ZONES) do

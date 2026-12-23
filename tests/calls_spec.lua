@@ -1,7 +1,7 @@
 local lu = require("luaunit")
 local shaman = require("shaman")
 
--- Call of the Elements: Fire 133, Earth 134, Water 135, Air 136. Ancestors: 137-140.
+-- Call of the Elements uses actions 133-136 (Fire, Earth, Water, Air). Ancestors uses 137-140.
 local FIRE, EARTH, AIR = 133, 134, 136
 local ANCESTORS_EARTH = 138
 local STRENGTH, TREMOR, WINDFURY, GROUNDING = 10442, 8143, 10614, 8177
@@ -96,7 +96,7 @@ function TestCalls:testNothingIsRewrittenWhenUpToDate()
 	lu.assertEquals(self.client.writes, writes)
 end
 
---- At login the spellbook can still be loading, and an unlearned totem looks the same.
+--- The spellbook may still be loading at login, which looks the same as unlearned totems.
 function TestCalls:testAnUnknownTotemChangesNothing()
 	self:Choose(1)
 	self.client.forgotten[8075] = true

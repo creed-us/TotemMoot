@@ -1,15 +1,15 @@
 local _, ns = ...
 
---- One event frame for the whole addon.
+--- Event dispatcher. The whole addon uses one event frame.
 --
--- A game event is only registered while something is listening for it, so a solo player
--- pays nothing for group features.
+-- An event is registered only while it has a handler, so group events cost nothing while the
+-- player is solo.
 
 local Events = {}
 ns.Events = Events
 
--- [event] = array of handlers. Arrays are replaced, never edited, so a handler can
--- unsubscribe itself (or others) while its event is being dispatched.
+-- [event] = array of handlers. Arrays are replaced rather than modified, so a handler can
+-- remove itself or another handler while the event is being dispatched.
 local handlers = {}
 
 local frame = CreateFrame("Frame")
@@ -24,8 +24,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
 	end
 end)
 
---- Calls `handler(event, ...)` whenever `event` fires. Adding the same handler twice has
--- no extra effect.
+--- Calls `handler(event, ...)` each time `event` fires. Adding the same handler twice has no
+-- effect.
 function Events.On(event, handler)
 	local list = handlers[event]
 	local updated = {}
@@ -44,7 +44,7 @@ function Events.On(event, handler)
 	end
 end
 
---- Stops calling `handler` for `event`.
+--- Removes `handler` from `event`.
 function Events.Off(event, handler)
 	local list = handlers[event]
 	if not list then

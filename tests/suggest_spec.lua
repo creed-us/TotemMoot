@@ -1,4 +1,4 @@
---- What "Fill gaps" suggests.
+--- Tests the suggestions made by Fill gaps.
 
 local lu = require("luaunit")
 local shaman = require("shaman")
@@ -9,8 +9,9 @@ function TestSuggest:setUp()
 	self.client, self.ns = shaman.Start()
 end
 
---- `shamans` is an array of { group, air =, earth =, water =, fire = } with optional
--- known, locked and offline. They are named A, B, C and so on. `extraGroups` have no shaman.
+--- `shamans` is an array of { group, air =, earth =, water =, fire = }, with known, locked,
+-- offline and ignores as optional fields. The shamans are named A, B, C and so on.
+-- `extraGroups` lists raid groups without a shaman.
 local function Fill(self, id, shamans, extraGroups)
 	local ns = self.ns
 	local roster, plan, known, locked = { members = {}, shamans = {} }, ns.Assignments.New(), {}, {}
@@ -31,7 +32,9 @@ local function Fill(self, id, shamans, extraGroups)
 	local function CanEdit(name)
 		return not locked[name]
 	end
-	local changes, unmet = ns.Suggest.Fill(ns.Encounters.byId[id], roster, plan, known, CanEdit)
+	local changes, unmet = ns.Suggest.Fill(ns.Encounters.byId[id], roster, plan, known, CanEdit, function(name)
+		return shamans[name:byte() - 64].ignores
+	end)
 	local text, gaps = {}, {}
 	for index, change in ipairs(changes) do
 		text[index] = ("%s %s>%s"):format(change.shaman.name, change.from or "-", change.to or "-")
@@ -70,7 +73,7 @@ end
 function TestSuggest:testSettlesAWindfuryAndFlametongueClash()
 	lu.assertStrContains((Fill(self, AMETHRAX, {
 		{ 1, air = "windfury" }, { 1, air = "graceofair", fire = "flametongue" } })), "B flametongue>-")
-	-- Someone else's Windfury that we can't change decides it.
+	-- Another shaman's Windfury can't be changed here, so Windfury has to be used.
 	local changes = Fill(self, AMETHRAX, { { 1, air = "windfury", locked = true }, { 1, fire = "flametongue" } })
 	lu.assertStrContains(changes, "B flametongue>-")
 	lu.assertNotStrContains(changes, ">windfury")
@@ -136,13 +139,25 @@ end
 
 function TestSuggest:testRespectsWhatShamansCanDo()
 	local changes, unmet = Fill(self, KATHRIS, {
-		{ 1, known = { strength = true } }, { 2, offline = true }, { 3, locked = true } }, { 4 })
+		{ 1, known = { strength = true } }, { 2, offline = true }, { 3, locked = true } }, { 2, 4 })
 	lu.assertEquals(changes, "A ->strength")
 	lu.assertStrContains(unmet, "tremor1, tremor2, tremor3, tremor4")
 end
 
---- Whatever the raid looks like, the suggestions must be safe, and must be finished: doing
--- them all and asking again suggests nothing more.
+function TestSuggest:testAGroupWithNobodyOnlineNeedsNothing()
+	local _, unmet = Fill(self, KATHRIS, { { 1, earth = "tremor" }, { 2, offline = true } })
+	lu.assertNotStrContains(unmet, "tremor")
+end
+
+function TestSuggest:testPrefersAShamanWhoFollowsAssignments()
+	lu.assertStrContains((Fill(self, KATHRIS, { { 1, ignores = true }, { 1 } })), "B ->tremor")
+	lu.assertStrContains((Fill(self, KATHRIS, { { 1, ignores = true } })), "A ->tremor")
+	-- An empty slot is preferred over replacing a totem someone chose.
+	lu.assertStrContains((Fill(self, KATHRIS, { { 1, ignores = true }, { 1, earth = "stoneclaw" } })), "A ->tremor")
+end
+
+--- For any raid, the suggestions must be valid and complete: applying them and running Fill gaps
+-- again must suggest nothing more.
 function TestSuggest:testRandomRaids()
 	local ns = self.ns
 	math.randomseed(tonumber(os.getenv("SEEDS") or "") or 7)
@@ -154,7 +169,7 @@ function TestSuggest:testRandomRaids()
 	for round = 1, tonumber(os.getenv("ROUNDS") or "") or 200 do
 		local shamans = {}
 		for index = 1, math.random(1, 7) do
-			local entry = { math.random(1, 4), offline = math.random() < 0.1, locked = math.random() < 0.15 }
+			local entry = { math.random(1, 4), offline = index > 1 and math.random() < 0.1, locked = math.random() < 0.15 }
 			for element, totems in pairs(ns.Totems.byElement) do
 				if math.random() < 0.4 then
 					entry[element] = math.random() < 0.2 and "" or totems[math.random(#totems)].key

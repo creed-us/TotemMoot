@@ -8,7 +8,7 @@ function TestLoadout:setUp()
 	self.loadout = self.ns.Loadout
 end
 
---- The promise behind the whole feature: nothing is touched until it's asked for.
+--- Without the player turning something on, the addon must not write anything.
 function TestLoadout:testEverythingStartsOff()
 	for _, kind in ipairs(self.loadout.MACRO_KINDS) do
 		lu.assertFalse(self.loadout.IsManaged(kind))
@@ -36,7 +36,7 @@ function TestLoadout:testSequenceFollowsOrderAndSkipsWhatDoesNotApply()
 	self.loadout.SetPick("earth", "strength")
 	self.loadout.SetPick("fire", "searing")
 	self.loadout.SetPick("water", "manaspring")
-	self.loadout.Move(3, 1) -- water first; air has no pick
+	self.loadout.Move(3, 1) -- water first; no totem is chosen for air
 	self.loadout.SetInSequence("fire", false)
 	lu.assertEquals(self.loadout.SequenceKeys(), { "manaspring", "strength" })
 	self.client.forgotten[5675] = true
@@ -57,7 +57,7 @@ function TestLoadout:testTotemDataIsConsistent()
 	end
 end
 
---- Mana Tide could be chosen before the first beta.
+--- Mana Tide could be selected before 1.0.0-beta1.
 function TestLoadout:testASavedTotemTheAddonNoLongerHasIsForgotten()
 	self.ns.Settings.character.picks.water = "manatide"
 	lu.assertNil(self.ns.Loadout.Pick("water"))

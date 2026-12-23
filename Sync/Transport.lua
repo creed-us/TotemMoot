@@ -1,9 +1,10 @@
 local _, ns = ...
 
---- Sends addon messages to the group, waiting when the game won't take them.
+--- Sends addon messages to the group, and waits when the game is restricting them.
 --
--- The queue holds what to send, not the text. The text is made at the last moment, so a
--- row changed five times while messages were blocked is sent once, as it is now.
+-- Each queued item is a function that builds its messages, called when the item is sent. A row
+-- that changes several times while messages are blocked is therefore sent once, with its latest
+-- contents.
 
 local Transport = {}
 ns.Transport = Transport
@@ -12,23 +13,24 @@ local Events = ns.Events
 
 Transport.PREFIX = "TotemMoot"
 
-local THROTTLE_DELAY = 1.1 -- the game allows about one message per second after a burst
-local BLOCKED_DELAY = 10 -- a fallback; normally the game tells us when a block ends
+Transport.SEND_INTERVAL = 0.5 -- seconds; leaves most of the shared bandwidth to other addons
+local THROTTLE_DELAY = 1.1 -- seconds; the game allows about one message per second after an initial burst
+local BLOCKED_DELAY = 10 -- seconds; used only if the game doesn't report the end of the restriction
 
 local queue = {} -- array of { key, build, messages }
 local blocked, failed = false, false
-local timerRunning = false
+local timer -- identifies the scheduled call to Pump, or nil if there is none
 
 local Pump
 
 local function PumpAfter(delay)
-	if timerRunning then
-		return
-	end
-	timerRunning = true
+	local token = {}
+	timer = token -- replaces any call scheduled earlier
 	C_Timer.After(delay, function()
-		timerRunning = false
-		Pump()
+		if timer == token then
+			timer = nil
+			Pump()
+		end
 	end)
 end
 
@@ -83,14 +85,16 @@ function Pump()
 				table.remove(queue, 1)
 			else
 				table.remove(item.messages, 1)
+				SetBlocked(false)
+				return PumpAfter(Transport.SEND_INTERVAL)
 			end
 		end
 	end
 	SetBlocked(false)
 end
 
---- Sends the array of messages `build()` returns, as soon as possible. A waiting item with
--- the same key is reused.
+--- Queues the messages returned by `build()`, an array. If an item with the same key is already
+-- waiting, it is reused.
 function Transport.Send(key, build)
 	local waiting
 	for _, item in ipairs(queue) do
@@ -103,7 +107,7 @@ function Transport.Send(key, build)
 	else
 		queue[#queue + 1] = { key = key, build = build }
 	end
-	if not timerRunning then
+	if not timer then
 		Pump()
 	end
 end
@@ -114,8 +118,8 @@ function Transport.Clear()
 	SetBlocked(false)
 end
 
---- Why the latest changes haven't gone out: "blocked" (will be sent later), "failed", or
--- nil when all is well.
+--- Returns "blocked" if messages are waiting for a restriction to end, "failed" if the last send
+-- failed, or nil.
 function Transport.Problem()
 	return blocked and "blocked" or failed and "failed" or nil
 end

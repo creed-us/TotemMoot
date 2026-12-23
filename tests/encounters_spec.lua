@@ -1,4 +1,4 @@
---- The encounter list, the coverage check, and the strip on the raid board.
+--- Tests the encounter list, the coverage check and the encounter bar on the raid board.
 
 local lu = require("luaunit")
 local shaman = require("shaman")
@@ -12,7 +12,7 @@ local function Open(group)
 			c.me = group[1]
 		end
 	end)
-	ns.Options.Set("totemsByGroup", false) -- everything in the strip, unless a test says otherwise
+	ns.Options.Set("totemsByGroup", false) -- show everything in the encounter bar, unless a test turns this on
 	SlashCmdList.TOTEMMOOT("")
 	ns.Window.ShowBoard()
 	return c, ns, TotemMootFrame.tabs[1].panel.encounter
@@ -402,8 +402,8 @@ function TestEncounters:testBoardButtonsChangeManySlots()
 	lu.assertEquals({ unset.enabled, fill.enabled, clear.enabled }, { false, true, false }, "only what would do something")
 	ns.Group.Edit("Mira Vale", "air", "windfury")
 
-	local redraws, draw = 0, ns.Group.onChanged
-	ns.Group.onChanged = function() redraws = redraws + 1; draw() end
+	local redraws = 0
+	ns.Group.OnChange(function() redraws = redraws + 1 end)
 	Click(fill)
 	lu.assertEquals(redraws, 1)
 	lu.assertEquals(Choices(ns, "Mira Vale"), "windfury,,,")
@@ -509,6 +509,46 @@ function TestEncounters:testTheCurrentZoneComesFirstAndIsMarked()
 	lu.assertNotStrContains(strip.popup.list.headings[2].text_, "current zone")
 end
 
+local function Line(strip, name)
+	for _, line in ipairs(strip.popup.list.lines) do
+		if line.shown and line.label.text_ == name then
+			return line
+		end
+	end
+end
+
+function TestEncounters:testBossesKilledThisResetAreMarked()
+	local c, ns, strip = Raid()
+	c.instance = 3052
+	c.lockouts = {
+		{ instance = 3052, difficulty = 243, killed = { [3491] = true } }, -- Chillhowl
+		{ instance = 2981, difficulty = 242, killed = { [3337] = true }, expired = true }, -- Bandalar
+	}
+	Click(strip.picker)
+	lu.assertEquals(c.raidInfoRequests, 1)
+	lu.assertTrue(Line(strip, "Chillhowl").killed.shown)
+	lu.assertFalse(Line(strip, "Elder Tangleclaw").killed.shown)
+	lu.assertFalse(Line(strip, "Bandalar, Summit Guardian").killed.shown, "that lockout has expired")
+	lu.assertFalse(Line(strip, ns.L.ENCOUNTER_CLEAR).killed.shown)
+	lu.assertEquals(Highlighted(strip), "Elder Tangleclaw", "starts at the first one alive")
+
+	-- The game answers later. The highlighted line must not change when it does.
+	Press(strip, "DOWN")
+	c.lockouts[1].killed[3486] = true -- Elder Tangleclaw
+	strip.popup.scripts.OnEvent(strip.popup, "UPDATE_INSTANCE_INFO")
+	lu.assertTrue(Line(strip, "Elder Tangleclaw").killed.shown)
+	lu.assertEquals(Highlighted(strip), "Khalith the Dreadspinner")
+
+	-- An encounter that has been killed can still be found and selected.
+	strip.popup.search:SetText("chillhowl")
+	strip.popup.search.scripts.OnTextChanged(strip.popup.search)
+	lu.assertEquals(Highlighted(strip), "Chillhowl")
+	strip.popup.search.scripts.OnEnterPressed(strip.popup.search)
+	lu.assertEquals(strip.picker.text_, "Chillhowl")
+	Click(strip.picker)
+	lu.assertEquals(Highlighted(strip), "Khalith the Dreadspinner", "the chosen boss is dead, so start at the next")
+end
+
 local ONYXIA, WILD_KING = "Creature-0-1-249-5-10184-0000", "Creature-0-1-2981-5-250079-0000"
 
 function TestEncounters:testOpeningTheBoardPicksTheTargetedBoss()
@@ -589,4 +629,81 @@ function TestEncounters:testFillGapsIsOffWhenEverythingIsCovered()
 	lu.assertFalse(fill.enabled)
 	fill.scripts.OnEnter(fill)
 	lu.assertEquals(tip, ns.L.FILL_TIP_PICK)
+end
+
+function TestEncounters:testPointingAtABossSelectsItWhenTurnedOn()
+	local c, ns, strip = Raid()
+	c.mouseover = "Creature-0-1-2981-1-" .. ns.Encounters.byId[3349].npcs[1] .. "-0000"
+	c:Fire("UPDATE_MOUSEOVER_UNIT")
+	lu.assertNil(ns.Settings.account.encounter, "off by default")
+
+	ns.Options.Set("selectHovered", true)
+	c.inCombat = true
+	c:Fire("UPDATE_MOUSEOVER_UNIT")
+	lu.assertNil(ns.Settings.account.encounter, "not in combat")
+	c.inCombat = false
+	Click(strip.picker)
+	c:Fire("UPDATE_MOUSEOVER_UNIT")
+	lu.assertNil(ns.Settings.account.encounter, "not while choosing from the list")
+	Click(strip.picker)
+	c:Fire("UPDATE_MOUSEOVER_UNIT")
+	lu.assertEquals(ns.Settings.account.encounter, 3349)
+	lu.assertEquals(strip.picker.text_, "The Wild King")
+	lu.assertEquals(#c.addonMessages, 0, "nobody's totems change")
+
+	ns.Options.Set("selectHovered", false)
+	for _, frame in ipairs(c.frames) do
+		lu.assertNil(frame.events.UPDATE_MOUSEOVER_UNIT)
+	end
+end
+
+function TestEncounters:testPointingAtABossNeedsNoWindowAndOnlyWorksForLeaders()
+	for _, rank in ipairs({ 0, 1 }) do
+		local c, ns = shaman.Start(function(c)
+			c.group = { { first = "Thrainn", surname = "Mysticae", class = "SHAMAN", rank = rank, group = 1 } }
+			c.inGroup, c.inRaid, c.me = true, true, c.group[1]
+		end)
+		ns.Options.Set("selectHovered", true)
+		c.mouseover = "Creature-0-1-2981-1-" .. ns.Encounters.byId[3349].npcs[1] .. "-0000"
+		c:Fire("UPDATE_MOUSEOVER_UNIT")
+		lu.assertEquals(ns.Settings.account.encounter, rank == 1 and 3349 or nil)
+	end
+end
+
+function TestEncounters:testTheNextBossIsSelectedAfterAKill()
+	local c, ns = Raid(0)
+	local bosses = ns.Encounters.byId[3349].zone.encounters
+	local function Kill(index, success)
+		c:Fire("ENCOUNTER_END", bosses[index].id, "", 242, 20, success or 1, {})
+	end
+	ns.Settings.account.encounter = bosses[1].id
+	Kill(1)
+	lu.assertEquals(ns.Settings.account.encounter, bosses[1].id, "off by default")
+
+	ns.Options.Set("selectNext", true)
+	Kill(1, 0)
+	lu.assertEquals(ns.Settings.account.encounter, bosses[1].id, "a wipe")
+	Kill(3)
+	lu.assertEquals(ns.Settings.account.encounter, bosses[1].id, "another boss")
+	c.lockouts = { { instance = bosses[1].zone.instance, difficulty = 242, killed = { [bosses[2].id] = true } } }
+	Kill(1)
+	lu.assertEquals(ns.Settings.account.encounter, bosses[3].id, "skips the one killed earlier")
+
+	ns.Settings.account.encounter = bosses[#bosses].id
+	Kill(#bosses)
+	lu.assertEquals(ns.Settings.account.encounter, bosses[1].id, "continues from the start")
+end
+
+function TestEncounters:testKillsInTheCurrentRaidCountBeforeTheLockoutIsListed()
+	local c, ns = Raid(0)
+	local bosses = ns.Encounters.byId[3349].zone.encounters
+	ns.Settings.account.encounter = bosses[1].id
+	ns.Options.Set("selectNext", true)
+	c.instance, c.difficulty = bosses[1].zone.instance, 242
+	c.lockouts = {}
+	C_RaidLocks.IsEncounterComplete = function(instance, id, difficulty)
+		return instance == c.instance and difficulty == 242 and id == bosses[2].id
+	end
+	c:Fire("ENCOUNTER_END", bosses[1].id, "", 242, 20, 1, {})
+	lu.assertEquals(ns.Settings.account.encounter, bosses[3].id)
 end

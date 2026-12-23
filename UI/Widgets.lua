@@ -1,15 +1,16 @@
 local _, ns = ...
 
---- Small building blocks shared by the window's tabs.
+--- Controls shared by the window's tabs.
 
 local Widgets = {}
 ns.Widgets = Widgets
 
---- Our logo. The .toc names it too. The original is docs/logo.png.
+--- The addon's logo, also referenced in the TOC.
 Widgets.LOGO = "Interface\\AddOns\\TotemMoot\\Media\\Logo.tga"
 Widgets.EMPTY_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 
---- `build` adds lines to GameTooltip each time the tooltip opens.
+--- Adds a tooltip to a frame. `build` is called each time the tooltip opens and adds lines to
+-- GameTooltip.
 function Widgets.SetTooltip(frame, build)
 	frame:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -47,8 +48,9 @@ end
 
 local openPopup
 
---- A hidden panel in the middle of `parent`, with a title and Accept and Cancel buttons. Only
--- one is open at a time. `onClosed` is optional and runs however it was closed.
+--- Creates a hidden panel centered on `parent`, with a title, an Accept button and a Cancel
+-- button. Only one such panel is open at a time. `onClosed` is optional, and is called
+-- whichever way the panel is closed.
 function Widgets.NewPopup(parent, width, height, onAccept, onClosed)
 	local popup = CreateFrame("Frame", nil, parent, "TooltipBackdropTemplate")
 	popup:Hide()
@@ -56,7 +58,7 @@ function Widgets.NewPopup(parent, width, height, onAccept, onClosed)
 	popup:SetSize(width, height)
 	popup:SetPoint("CENTER", 0, -20)
 	popup:EnableMouse(true)
-	local background = popup:CreateTexture(nil, "BACKGROUND", nil, 1) -- so the parent doesn't show through
+	local background = popup:CreateTexture(nil, "BACKGROUND", nil, 1) -- hides the parent behind the panel
 	background:SetPoint("TOPLEFT", 4, -4)
 	background:SetPoint("BOTTOMRIGHT", -4, 4)
 	background:SetColorTexture(0.05, 0.05, 0.05, 1)
@@ -79,12 +81,13 @@ function Widgets.NewPopup(parent, width, height, onAccept, onClosed)
 		if onClosed then
 			onClosed(self)
 		end
-		self:Hide() -- also when only the window was closed, so it doesn't come back with it
+		self:Hide() -- also runs when the window is closed, so that the panel doesn't reappear with it
 	end)
 	return popup
 end
 
---- `buildMenu(root)` runs whenever the dropdown needs its menu or its current text.
+--- Creates a dropdown. `buildMenu(root)` is called each time the dropdown needs its menu or its
+-- text.
 function Widgets.NewDropdown(parent, x, y, width, buildMenu)
 	local dropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
 	dropdown:SetPoint("TOPLEFT", x, y)
@@ -95,17 +98,31 @@ function Widgets.NewDropdown(parent, x, y, width, buildMenu)
 	return dropdown
 end
 
---- A totem's icon and name, for menus.
+--- Returns the text for the button that pauses assignments, in light red, or resumes them, in light
+-- green.
+function Widgets.PauseLabel()
+	if ns.Trust.IsPaused() then
+		return "|cff90ee90" .. ns.L.RESUME .. "|r"
+	end
+	return "|cffff8080" .. ns.L.PAUSE .. "|r"
+end
+
+--- Pauses assignments, or resumes them if they are paused.
+function Widgets.TogglePause()
+	ns.Trust.SetPaused(not ns.Trust.IsPaused())
+end
+
+--- Returns a totem's icon and name for use in a menu.
 function Widgets.TotemLabel(key)
 	return ("|T%s:16|t %s"):format(ns.Spells.Icon(key) or Widgets.EMPTY_ICON, ns.Spells.DisplayName(key))
 end
 
---- The name without "Totem", for where that says nothing and space is short.
+--- Returns the totem's name without the word "Totem", for places with little space.
 function Widgets.TotemName(key)
 	return (ns.Spells.DisplayName(key):gsub(ns.L.TOTEM_NAME_ENDING, ""))
 end
 
---- The full name of a choice in the plan, which may also be "Own choice" or "Not set".
+--- Returns the full name of a choice in the plan: a totem's name, "Own choice" or "Not set".
 function Widgets.ChoiceName(choice)
 	if choice == ns.Assignments.OWN_CHOICE then
 		return ns.L.OWN_CHOICE
@@ -115,8 +132,8 @@ function Widgets.ChoiceName(choice)
 	return ns.Spells.DisplayName(choice)
 end
 
---- Fills a menu with an element's totems, under headings if the player wants them grouped.
--- `add(totem)` adds one totem; `include(totem)` decides whether to offer it.
+--- Fills a menu with an element's totems, under headings if that option is on. `add(totem)` adds
+-- one totem. `include(totem)` returns whether to list it.
 function Widgets.AddTotems(root, element, include, add)
 	local offered = {}
 	for _, totem in ipairs(ns.Totems.byElement[element]) do

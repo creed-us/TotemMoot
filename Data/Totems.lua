@@ -1,30 +1,31 @@
 local _, ns = ...
 
---- The totems that can be assigned. IDs were read from the game (docs/IN_GAME_RESULTS.md).
--- Mana Tide is left out on purpose: it's a talent with a long cooldown, so it isn't
--- something to plan around.
+--- The totems that can be assigned.
 --
--- `spell` is the first rank. It identifies the totem on any character and gives its name
--- in the player's language; the rank actually used is worked out in Core/Spells.lua.
+-- Mana Tide Totem is not included. It is a talent with a long cooldown, so it can't be kept up
+-- as part of a plan.
 --
--- For spotting clashes (Model/Conflicts.lua) and coverage (Model/Coverage.lua):
---   shared    a second copy adds nothing for players who already have the first
---   reach     whose side it helps, "group" or "raid" (in both cases within about 30 yards).
---             Missing for totems that act on enemies or only on the shaman
---   excludes  the two buffs replace each other, so only the last one placed works
+-- `spell` is the spell ID of rank 1, as measured in the game. It identifies the totem on every
+-- character and is used to look up its name. Core/Spells.lua finds the rank a character can cast.
 --
--- `reach` comes from the game's own tooltips and spell data. A group can have one Mana Spring
--- and one Healing Stream, but a second copy of either adds nothing. The evidence for both is in
--- docs/IN_GAME_RESULTS.md. Blizzard's beta notes of 2026-10-15 let Grace of Air combine with
--- Windfury and Flametongue, and kept those two exclusive.
+-- Fields used for warnings (Model/Conflicts.lua) and coverage (Model/Coverage.lua):
+--   shared    a second copy has no effect on players who already have the buff
+--   reach     who receives the effect within 30 yards, "group" or "raid". Not set for totems that
+--             only affect enemies or the shaman
+--   excludes  the two buffs overwrite each other, so only the last one placed has an effect
+--
+-- `reach` was taken from the game's tooltips and spell data. That Mana Spring and Healing Stream
+-- don't stack with themselves hasn't been measured in Forever. Grace of Air has stacked with
+-- Windfury and Flametongue since the beta update of 2026-10-15; Windfury and Flametongue still
+-- overwrite each other.
 
 local Totems = {}
 ns.Totems = Totems
 
---- Elements in display order.
+--- Display order.
 Totems.ELEMENTS = { "air", "earth", "water", "fire" }
 
---- The game's totem slot for each element.
+--- [element] = the game's totem slot
 Totems.SLOT = { fire = 1, earth = 2, water = 3, air = 4 }
 
 local LIST = {
@@ -54,7 +55,8 @@ local LIST = {
 	{ key = "sentry", element = "air", spell = 6495 },
 }
 
---- Headings for grouping totems by effect, in order. See Totems.Effect.
+--- Order of the headings in totem menus. Totems.Effect returns the heading a totem belongs
+-- under.
 Totems.EFFECTS = { "raid", "group", "other" }
 
 function Totems.Effect(totem)

@@ -1,5 +1,5 @@
---- Drives the window through its controls. The widgets are stand-ins, so this catches
--- script errors and wrong wiring, not how anything looks.
+--- Tests the window by clicking its controls. The widgets are stubs, so these tests find script
+-- errors and wrong connections but say nothing about the layout.
 
 local lu = require("luaunit")
 local shaman = require("shaman")
@@ -125,7 +125,7 @@ function TestWindow:testFooterExplainsWaitingAndShamanPower()
 	lu.assertEquals(self.window.rows[2].status.text.text_, self.ns.L.WAITING_combat)
 end
 
---- Every status the code can produce needs words; a missing one would show its key.
+--- Without a text for a status, the window would show the name of the missing key.
 function TestWindow:testEveryStateHasText()
 	for _, state in ipairs({ "nopick", "unknown", "toolong", "ok", "create", "update",
 		"missing", "edited", "nametaken", "full" }) do
@@ -142,4 +142,42 @@ function TestWindow:testListensOnlyWhileOpen()
 		lu.assertNil(frame.events.UPDATE_MACROS)
 		lu.assertNil(frame.events.ACTIONBAR_SLOT_CHANGED)
 	end
+end
+
+local function DragTo(frame, left, top)
+	frame.GetLeft = function() return left end
+	frame.GetTop = function() return top end
+	frame.scripts.OnDragStop(frame)
+end
+
+function TestWindow:testThePositionIsRememberedOnlyWhenTurnedOn()
+	DragTo(self.frame, 100, 700)
+	lu.assertNil(TotemMootDB.windowPosition)
+	self.ns.Options.Set("rememberPosition", true)
+	lu.assertEquals(TotemMootDB.windowPosition, { left = 100, top = 700 }, "where it is now")
+	DragTo(self.frame, 250, 600)
+
+	local saved = TotemMootDB
+	local _, ns = shaman.Start(function() TotemMootDB = saved end)
+	SlashCmdList.TOTEMMOOT("")
+	local point, _, relativePoint, left, top = TotemMootFrame:GetPoint()
+	lu.assertEquals({ point, relativePoint, left, top }, { "TOPLEFT", "BOTTOMLEFT", 250, 600 })
+	ns.Options.Set("rememberPosition", false)
+	lu.assertNil(saved.windowPosition)
+end
+
+function TestWindow:testANewerVersionIsMentionedInTheWindow()
+	lu.assertEquals(self.frame.update.text_, "")
+	self.ns.Version.Saw("1.3.0")
+	self.ns.Group.NotifyChanged()
+	lu.assertEquals(self.frame.update.text_, "Update: 1.3.0")
+	SlashCmdList.TOTEMMOOT("status")
+	lu.assertStrContains(self.client:ChatText(), "Version 1.3.0 is available.")
+end
+
+function TestWindow:testTheKeyBindingOpensAndClosesTheWindow()
+	TotemMoot_Toggle()
+	lu.assertFalse(self.frame:IsVisible())
+	TotemMoot_Toggle()
+	lu.assertTrue(self.frame:IsVisible())
 end

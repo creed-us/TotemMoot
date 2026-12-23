@@ -1,32 +1,33 @@
 local _, ns = ...
 
---- Decides when macros and Calls may be written. The only caller of the writers' Sync.
+--- Schedules macro and Call updates. The Sync functions of both writers are only called from
+-- this file.
 --
--- The game blocks both in combat. Macros also wait while the player is partway through a
--- change in Blizzard's macro window: any macro change makes that window reload its text
--- box, which would lose what they typed.
+-- The game doesn't allow either in combat. Macro updates also wait while the player has unsaved
+-- changes in the game's macro window, because that window reloads its text box whenever any
+-- macro changes and the unsaved text would be lost.
 
 local Apply = {}
 ns.Apply = Apply
 
 local Events = ns.Events
-local SPELLS_CHANGED_DELAY = 1 -- seconds; the event arrives in bursts
+local SPELLS_CHANGED_DELAY = 1 -- seconds; SPELLS_CHANGED fires several times in a row
 
 local waiting -- nil, "combat" or "macrowindow"
 local hookedMacroWindow = false
 local spellCheckScheduled = false
 local requestScheduled = false
 
---- Set by the window, to redraw after anything is written.
+--- Set by the window to redraw after an update.
 Apply.onApplied = nil
 
---- Trailing blank space is ignored, because the game may drop it when saving.
+--- Trailing whitespace is ignored, because the game may remove it when saving.
 local function Trimmed(text)
 	return ((text or ""):gsub("%s+$", ""))
 end
 
---- True while the macro window holds unsaved text, or its name and icon popup is open.
--- The window's own `textChanged` can't be used: it is also set just by selecting a macro.
+--- True if the macro window has unsaved text, or if its name and icon popup is open. The
+-- window's own `textChanged` flag can't be used, because selecting a macro also sets it.
 local function EditingMacro()
 	if not MacroFrame or not MacroFrame:IsShown() then
 		return false
@@ -54,7 +55,7 @@ local function OnEditingMayHaveEnded()
 end
 
 local function WatchMacroWindow()
-	Events.On("UPDATE_MACROS", OnEditingMayHaveEnded) -- fires when the player saves
+	Events.On("UPDATE_MACROS", OnEditingMayHaveEnded) -- fires when the player saves a macro
 	if not hookedMacroWindow then
 		hookedMacroWindow = true
 		MacroFrame:HookScript("OnHide", OnEditingMayHaveEnded)
@@ -73,12 +74,12 @@ local function OnSpellsChanged()
 	end)
 end
 
---- Why writing is on hold, or nil.
+--- Returns the reason updates are waiting, "combat" or "macrowindow", or nil.
 function Apply.WaitingFor()
 	return waiting
 end
 
---- Brings everything the player opted into up to date, now or as soon as it's allowed.
+--- Updates everything the player has turned on, immediately or as soon as the game allows it.
 function Apply.Request()
 	if InCombatLockdown() then
 		waiting = "combat"
@@ -97,7 +98,7 @@ function Apply.Request()
 		ns.CallWriter.Sync()
 	end
 
-	-- New ranks and talents matter only to someone who has opted in.
+	-- New ranks and talents only matter if a macro or Call is turned on.
 	if ns.Loadout.ManagesAnything() then
 		Events.On("SPELLS_CHANGED", OnSpellsChanged)
 	else
@@ -109,9 +110,9 @@ function Apply.Request()
 	end
 end
 
---- As Request, but on the next frame. For use in response to UPDATE_MACROS: the game sends
--- it while the macro window is still in the middle of saving, and adding a macro then
--- would re-sort the list under it.
+--- Same as Request, but runs on the next frame. Use this when handling UPDATE_MACROS. The game
+-- fires that event before the macro window has finished saving, and creating a macro at that
+-- point would re-sort the list while the window is using it.
 function Apply.RequestSoon()
 	if requestScheduled then
 		return
@@ -123,8 +124,8 @@ function Apply.RequestSoon()
 	end)
 end
 
---- Call at login on a shaman. The macro list and spellbook can still be loading, so the
--- first check waits for SPELLS_CHANGED rather than running straight away.
+--- Call at login on a shaman. The first update waits for SPELLS_CHANGED, because the macro list
+-- and spellbook may not have loaded yet.
 function Apply.Start()
 	local call = ns.Settings.character.call
 	local restoring = call.active ~= nil and call.active ~= call.page

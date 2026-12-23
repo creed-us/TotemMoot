@@ -1,18 +1,24 @@
 local _, ns = ...
 
---- Keeps the shared plan the same on everyone's screen, and applies who may change what.
+--- Shares the plan between clients and checks who may change it.
 --
--- How clients stay in step:
---   * An edit is sent at once, as the shaman's whole row.
---   * Someone who joins or reloads asks for the plan. The leader answers; assistants, then
---     each shaman for their own row, answer only if nobody has yet.
---   * Anyone allowed to who sees an out-of-date row being sent, sends the newer one.
---   * Not everyone hears about a promotion at the same moment, so an edit made just after
---     one can be turned away by some. Rows are therefore sent again a little later.
---   * For the same reason, someone demoted can still finish what they sent just before.
---   * Someone demoted before an edit could be sent goes back to what the others have.
--- A row can only come from someone allowed to edit it. The game supplies the sender's name,
--- so that can't be faked.
+-- Synchronization rules:
+--   * An edit is sent immediately, as the shaman's whole row.
+--   * A client that joins or reloads requests the plan. The leader answers first, then
+--     assistants, then each shaman for their own row. A client doesn't answer if another
+--     client already has.
+--   * A client that receives an out-of-date row sends the newer one, if it may edit that row.
+--   * Clients learn about a promotion at different times, so some may reject an edit made right
+--     after one. Such rows are sent again a few seconds later.
+--   * For the same reason, rows from a member who was just demoted are accepted for a few
+--     seconds.
+--   * If a member is demoted before their edit has been sent, the edit is undone.
+--   * Shamans can let guild members, friends and players they trust change their totems without a
+--     rank. Only the shaman's client can check this, so such a change is sent as a proposal. The shaman's client
+--     makes the change and sends the row. Other clients ignore proposals.
+--
+-- A row is accepted only from the leader, an assistant or the shaman it belongs to. The sender's
+-- name is supplied by the game and can't be forged.
 
 local Group = {}
 ns.Group = Group
@@ -20,48 +26,65 @@ ns.Group = Group
 local Assignments, Codec, Events = ns.Assignments, ns.Codec, ns.Events
 local Roster, Spells, Totems, Transport = ns.Roster, ns.Spells, ns.Totems, ns.Transport
 
-local KEEP_AFTER_LOGOUT = 10 * 60 -- seconds; long enough to come back from a disconnect
-local MAX_CLOCK_AHEAD = 5 * 60 -- a change dated later than this is a mistake
-local ADDON_REPLY_TIME = 15 -- seconds before a silent shaman is shown as not having it
+local KEEP_AFTER_LOGOUT = 10 * 60 -- seconds; allows for a disconnect
+local MAX_CLOCK_AHEAD = 5 * 60 -- seconds; changes dated later than this are rejected
+local ADDON_REPLY_TIME = 15 -- seconds without a hello before a shaman is shown as not having the addon
 local NOTICE_DELAY = 1.5
-local NAME_RETRY_DELAY = 2 -- seconds; the game loads the names of new arrivals a little later
-local ROSTER_LAG = 3 -- seconds by which everyone has surely heard about a roster change
+local NAME_RETRY_DELAY = 2 -- seconds; the client loads the names of new members with a delay
+local GUILD_SCAN_INTERVAL = 10 -- seconds between checks for the guilds of members who have come nearby
+local ANSWER_TIME = 5 -- seconds to wait for the answer to a proposal
+local ROSTER_LAG = 3 -- seconds after which every client is assumed to have processed a roster change
 
 local CHANNELS = { RAID = true, PARTY = true, INSTANCE_CHAT = true }
 
---- What the board shows: { roster, plan, known }. `live` is the real group. `preview` is
--- the made-up raid from /moot test, which is never sent, saved or used for macros.
+--- Stands for a version whose messages this one can't read.
+Group.INCOMPATIBLE = "incompatible"
+
+--- The data shown on the raid board: { roster, plan, known, notFollowing, versions, openTo }.
+-- `live` is the real group. `preview` is the example raid from /moot test, which is never sent, saved or
+-- used for macros.
 local live = {
 	roster = { members = {}, shamans = {} },
 	plan = Assignments.New(),
-	known = {}, -- [shaman] = set of totem keys; present only if they have the addon
+	known = {}, -- [shaman] = set of totem keys, or nil if they haven't sent a hello
+	notFollowing = {}, -- [shaman] = true if they follow nobody, or the set of editors they don't follow
+	versions = {}, -- [shaman] = version of the addon, or Group.INCOMPATIBLE
+	openTo = {}, -- [shaman] = who may change their totems without a rank; see Trust.IsOpenToMe
 }
 local preview
 
-local firstSeen = {} -- [shaman] = GetTime() when they appeared
+local firstSeen = {} -- [shaman] = GetTime() when they were first seen in the group
 local listening = false -- true while in a group
-local pendingShares = {} -- [shaman] = { firmUntil } for each scheduled send
-local agreed = Assignments.New() -- rows as the others have them, while ours has unsent edits
-local demotedAt = {} -- [member] = GetTime() when they stopped being able to edit for others
-local pendingRequest -- token
-local rankSignature -- who had which rank last time we looked
-local sentKnown -- the last hello, to notice newly learned totems
-local noticeBefore -- [element] = our totem before the changes about to be announced
+local pendingShares = {} -- [shaman] = { firmUntil } for each scheduled share
+local agreed = Assignments.New() -- for shamans with unsent edits, the row as the rest of the group has it
+local proposals = {} -- [shaman] = { [element] = choice } for the changes that haven't been answered
+local unanswered -- a shaman who didn't answer the last proposal, or nil
+local demotedAt = {} -- [member] = GetTime() when they lost the right to edit other rows
+local pendingRequest -- identifies the scheduled request
+local rankSignature -- ranks at the last roster update, used to detect promotions and demotions
+local sentHello -- the last hello sent, as an array of messages; used to detect changes
+local scanningGuilds = false -- true while ScanGuilds is scheduled
+local noticeBefore -- [element] = this character's totem before the changes that are waiting to be announced
 local refreshScheduled = false
-local spellCheckScheduled = false
+local helloScheduled = false
+local helloCheckScheduled = false
 local nameRetryScheduled = false
 local notifyScheduled = false
 
---- Set by the window, to redraw.
-Group.onChanged = nil
+local listeners = {}
+
+--- Calls `listener()` each time the group, the plan or the selected encounter changes.
+function Group.OnChange(listener)
+	listeners[#listeners + 1] = listener
+end
 
 function Group.NotifyChanged()
-	if Group.onChanged then
-		Group.onChanged()
+	for _, listener in ipairs(listeners) do
+		listener()
 	end
 end
 
---- As NotifyChanged, but once for everything that arrives in the same frame.
+--- Same as NotifyChanged, but redraws once for all changes received in the same frame.
 local function NotifySoon()
 	if notifyScheduled then
 		return
@@ -73,13 +96,34 @@ local function NotifySoon()
 	end)
 end
 
---- A random delay, so that clients answering the same question don't all talk at once.
+--- Returns a random delay, so that clients answering the same request don't all send at once.
 local function Between(low, high)
 	return low + math.random() * (high - low)
 end
 
 local function CanIEdit(name)
 	return Roster.CanEdit(live.roster, live.roster.me, name)
+end
+
+--- True if the player has no rank and this shaman lets them change their totems anyway.
+local function CanPropose(name)
+	local shaman, openTo = live.roster.members[name], live.openTo[name]
+	return shaman ~= nil and shaman.online and openTo ~= nil and ns.Trust.IsOpenToMe(name, openTo)
+end
+
+--- Stores a change made on this client. Returns false if it changes nothing.
+local function StoreEdit(group, name, element, choice, by)
+	local before = {}
+	for other, cell in pairs(group.plan.rows[name] or {}) do
+		before[other] = cell -- cells are replaced rather than modified, so copying the references is enough
+	end
+	if not group.plan:Set(name, element, choice, by, GetServerTime()) then
+		return false
+	end
+	if group == live then
+		agreed.rows[name] = agreed.rows[name] or before
+	end
+	return true
 end
 
 -------------------------------------------------------------------------------
@@ -93,13 +137,13 @@ local function RequestPlan()
 		if pendingRequest == token then
 			pendingRequest = nil
 			Transport.Send("request", function()
-				return { Codec.EncodeRequest() }
+				return { Codec.EncodeRequest(ns.Version.MINE) }
 			end)
 		end
 	end)
 end
 
---- Queues a row as it will be when it is actually sent.
+--- Queues a shaman's row. The message is built when it is sent, so it has the latest changes.
 local function SendRow(name)
 	Transport.Send("row " .. name, function()
 		local row = live.plan.rows[name]
@@ -109,7 +153,8 @@ local function SendRow(name)
 			agreed.rows[name] = nil
 			return Codec.EncodeRow(name, row)
 		end
-		-- We lost the right to edit while this waited, so nobody will ever see it.
+		-- The player lost the right to edit this row while it was queued, so the edit can't be
+		-- shared.
 		if agreed.rows[name] then
 			live.plan.rows[name], agreed.rows[name] = agreed.rows[name], nil
 			RequestPlan()
@@ -119,8 +164,26 @@ local function SendRow(name)
 	end)
 end
 
---- Sends a row later, unless someone else sends it first. That doesn't count during the
--- first `firmFor` seconds, when some may still be turning that person's rows away.
+--- Queues the changes the player wants to make to a shaman's row. The board shows them when the
+-- shaman's client has made them.
+local function SendProposal(name)
+	local choices = proposals[name]
+	unanswered = nil
+	Transport.Send("proposal " .. name, function()
+		C_Timer.After(ANSWER_TIME, function()
+			-- While messages are blocked, this one is still in the queue.
+			if proposals[name] == choices and not Transport.Problem() then
+				proposals[name], unanswered = nil, name
+				Group.NotifyChanged()
+			end
+		end)
+		return { Codec.EncodeProposal(name, choices) }
+	end)
+end
+
+--- Sends a row after `delay` seconds, unless another client sends it first. Rows from other
+-- clients are disregarded for this purpose during the first `firmFor` seconds, because some
+-- members may still be rejecting them.
 local function ScheduleShare(name, delay, firmFor)
 	if pendingShares[name] and not firmFor or not CanIEdit(name) then
 		return
@@ -135,7 +198,7 @@ local function ScheduleShare(name, delay, firmFor)
 	end)
 end
 
---- How soon we should answer. The leader goes first, so the others usually find it done.
+--- Returns how long to wait before answering a request. The leader has the shortest delay.
 local function MyTurn()
 	local me = live.roster.members[live.roster.me]
 	if me and me.rank == Roster.LEADER then
@@ -146,10 +209,13 @@ local function MyTurn()
 	return Between(6, 9)
 end
 
---- Offers every row we may send.
+--- Schedules a share of every row the player may edit. Rows are spaced by
+-- Transport.SEND_INTERVAL to match the rate at which they are sent. Without the spacing,
+-- assistants would start answering while the leader's rows were still queued.
 local function ShareAll(firmFor)
-	for _, shaman in ipairs(live.roster.shamans) do
-		ScheduleShare(shaman.name, (firmFor or 0) + MyTurn(), firmFor)
+	for index, shaman in ipairs(live.roster.shamans) do
+		local delay = (firmFor or 0) + MyTurn() + (index - 1) * Transport.SEND_INTERVAL
+		ScheduleShare(shaman.name, delay, firmFor)
 	end
 end
 
@@ -163,24 +229,52 @@ local function MyKnownTotems()
 	return known
 end
 
+--- Returns the player's hello as an array of messages.
+local function MyHello(known)
+	local isFollowing = not ns.Trust.IgnoresEveryone()
+	local openTo = ns.Trust.OpenTo()
+	local messages = Codec.EncodeTrusted(openTo)
+	table.insert(messages, 1, Codec.EncodeHello({
+		known = known,
+		follows = isFollowing,
+		refused = isFollowing and ns.Trust.Refused() or {},
+		openTo = openTo,
+		version = ns.Version.MINE,
+	}))
+	return messages
+end
+
 local function SendHello()
 	if not listening or not live.roster.me then
 		return
 	end
 	local known = MyKnownTotems()
 	live.known[live.roster.me] = known
-	sentKnown = Codec.EncodeHello(known)
+	sentHello = MyHello(known)
 	Transport.Send("hello", function()
-		return { sentKnown }
+		return { unpack(sentHello) } -- a copy, because Transport removes the messages it has sent
 	end)
 	Group.NotifyChanged()
 end
 
+--- Sends a hello after a random delay. Further calls before it is sent have no effect.
+local function SendHelloSoon(low, high)
+	if helloScheduled then
+		return
+	end
+	helloScheduled = true
+	C_Timer.After(Between(low, high), function()
+		helloScheduled = false
+		SendHello()
+	end)
+end
+
 -------------------------------------------------------------------------------
--- Our own totems
+-- Assignments for this character
 -------------------------------------------------------------------------------
 
---- The totem the group gave this character, and who chose it. Nil when nothing was assigned.
+--- Returns the totem the group assigned to this character for an element and who assigned it, or
+-- nil if nothing is assigned. Trust.Follows tells whether it is used.
 function Group.MyAssignment(element)
 	if not listening or not live.roster.me then
 		return nil
@@ -209,13 +303,13 @@ local function PrintNotice()
 	end
 
 	local me = live.roster.me
-	-- Usually one person, but two assistants can both have changed something.
+	-- Several people may have made changes since the last announcement.
 	local changes, editors = {}, {}
 	for _, element in ipairs(Totems.ELEMENTS) do
 		local cell = live.plan:Cell(me, element)
 		local isDifferent = before[element] ~= nil
 			and before[element] ~= (live.plan:Totem(me, element) or false)
-		if cell and isDifferent and cell.by ~= me then
+		if cell and isDifferent and cell.by ~= me and ns.Trust.Follows(cell.by) then
 			if not changes[cell.by] then
 				changes[cell.by] = {}
 				editors[#editors + 1] = cell.by
@@ -228,8 +322,8 @@ local function PrintNotice()
 	end
 end
 
---- Remembers what a totem was before someone else's change, and announces it shortly, so
--- that several quick changes make one line of chat.
+--- Stores the totem as it was before another player's change and schedules the announcement. The
+-- short delay combines changes made in quick succession into one chat message.
 local function NoteMyChange(element, previousKey)
 	if not noticeBefore then
 		noticeBefore = {}
@@ -248,6 +342,43 @@ local function MaySend(sender, name)
 	local demoted = demotedAt[sender.name]
 	return Roster.CanEdit(live.roster, sender.name, name)
 		or demoted ~= nil and GetTime() - demoted < ROSTER_LAG and live.roster.members[name] ~= nil
+end
+
+--- Makes the changes that another member asked for, if this character lets them.
+local function OnProposal(sender, message)
+	local me = live.roster.me
+	if message.name ~= me or not ns.isShaman or not ns.Trust.Accepts(sender.name) then
+		return
+	end
+	local changed = false
+	for element, choice in pairs(message.choices) do
+		local previousKey = live.plan:Totem(me, element)
+		if StoreEdit(live, me, element, choice, sender.name) then
+			NoteMyChange(element, previousKey)
+			changed = true
+		end
+	end
+	SendRow(me) -- even if nothing has changed, because the sender's copy may be out of date
+	if changed then
+		ns.Apply.Request()
+		NotifySoon()
+	end
+end
+
+--- Removes the proposed changes that a shaman's row now has.
+local function CheckProposal(name)
+	local choices = proposals[name]
+	if not choices then
+		return
+	end
+	for element, choice in pairs(choices) do
+		if live.plan:Choice(name, element) == choice then
+			choices[element] = nil
+		end
+	end
+	if not next(choices) then
+		proposals[name] = nil
+	end
 end
 
 local function OnRow(sender, message)
@@ -275,10 +406,12 @@ local function OnRow(sender, message)
 		end
 	end
 
+	CheckProposal(message.name)
 	if senderIsBehind then
 		ScheduleShare(message.name, Between(1, 3))
 	else
-		-- They just told everyone all we know about this shaman, so we needn't.
+		-- The sender has just shared everything known about this shaman, so our own share isn't
+		-- needed.
 		local complete = true
 		for element in pairs(live.plan.rows[message.name] or {}) do
 			complete = complete and message.cells[element] ~= nil
@@ -308,16 +441,41 @@ local function OnMessage(_, prefix, text, channel, senderName)
 		return
 	end
 
-	if message.kind == "row" then
+	if message.version and ns.Version.Saw(message.version) then
+		NotifySoon()
+	end
+	if message.kind == "incompatible" then
+		if sender.isShaman and live.versions[sender.name] ~= Group.INCOMPATIBLE then
+			live.versions[sender.name] = Group.INCOMPATIBLE
+			NotifySoon()
+		end
+	elseif message.kind == "row" then
 		OnRow(sender, message)
+	elseif message.kind == "proposal" then
+		OnProposal(sender, message)
 	elseif message.kind == "hello" then
 		live.known[sender.name] = message.known
+		live.notFollowing[sender.name] = not message.follows or message.refused
+		live.versions[sender.name] = message.version
+		live.openTo[sender.name] = message.openTo
+		message.openTo.players, message.openTo.guilds = {}, {} -- sent separately, after the hello
+		NotifySoon()
+	elseif message.kind == "trusted" then
+		local openTo = live.openTo[sender.name]
+		for _, name in ipairs(openTo and message.names or {}) do
+			openTo[message.list][ns.Trust.Key(name)] = true
+		end
 		NotifySoon()
 	elseif message.kind == "request" then
-		pendingRequest = nil -- the answer goes to everyone, us included
+		-- Every client receives the answer, so one request is enough. The exception is a request
+		-- from someone who can send rows: they don't answer it themselves, and may have a change
+		-- that this client has missed.
+		if not sender.isShaman and not Roster.IsLeading(live.roster, sender.name) then
+			pendingRequest = nil
+		end
 		ShareAll()
 		if ns.isShaman then
-			C_Timer.After(Between(0.5, 4), SendHello)
+			SendHelloSoon(0.5, 4)
 		end
 	end
 end
@@ -326,35 +484,80 @@ end
 -- Joining, leaving and roster changes
 -------------------------------------------------------------------------------
 
-local function OnSpellsChanged()
-	-- Wait out the burst of events, then speak up only if something was learned.
-	if spellCheckScheduled then
+--- Sends a new hello and updates the macros if the contents of the hello have changed. That
+-- happens when a totem is learned, or when a change to the options or the group affects whose
+-- assignments are followed. The two-second delay is there because the events that call this fire
+-- several times in a row.
+function Group.CheckHello()
+	if helloCheckScheduled then
 		return
 	end
-	spellCheckScheduled = true
+	helloCheckScheduled = true
 	C_Timer.After(2, function()
-		spellCheckScheduled = false
-		if listening and sentKnown and Codec.EncodeHello(MyKnownTotems()) ~= sentKnown then
+		helloCheckScheduled = false
+		if listening and sentHello
+			and table.concat(MyHello(MyKnownTotems()), "\n") ~= table.concat(sentHello, "\n") then
 			SendHello()
+			ns.Apply.Request()
 		end
 	end)
+end
+
+--- Looks for members' guilds at intervals while the player is in a group and trusts a guild.
+local function ScanGuilds()
+	if scanningGuilds or not listening or not ns.isShaman or #ns.Trust.Listed("guilds") == 0 then
+		return
+	end
+	scanningGuilds = true
+	if ns.Trust.FindGuilds() then
+		Group.CheckHello() -- also updates the macros if someone is now trusted
+	end
+	C_Timer.After(GUILD_SCAN_INTERVAL, function()
+		scanningGuilds = false
+		ScanGuilds()
+	end)
+end
+
+--- The friends list and guild information can load after the player joins the group.
+local FRIEND_EVENTS = { "FRIENDLIST_UPDATE", "BN_FRIEND_LIST_SIZE_CHANGED", "PLAYER_GUILD_UPDATE" }
+
+local function OnFriendsChanged()
+	ns.Trust.ForgetRelations()
+	if ns.isShaman and ns.Trust.UsesFriends() then
+		Group.CheckHello()
+	end
+	NotifySoon() -- the player may now be able to change more shamans' totems, or fewer
+end
+
+local OnRosterUpdate
+
+--- GROUP_ROSTER_UPDATE isn't guaranteed to fire when a member disconnects or comes back.
+local function OnConnectionChanged(_, unit)
+	if unit:match("^raid%d") or unit:match("^party%d") then
+		OnRosterUpdate()
+	end
 end
 
 local function Join()
 	listening = true
 	preview = nil
 	Events.On("CHAT_MSG_ADDON", OnMessage)
+	Events.On("UNIT_CONNECTION", OnConnectionChanged)
+	for _, event in ipairs(FRIEND_EVENTS) do
+		Events.On(event, OnFriendsChanged)
+	end
 	RequestPlan()
 	C_Timer.After(ROSTER_LAG, function()
 		for name in pairs(agreed.rows) do
-			SendRow(name) -- edits a reload interrupted
+			SendRow(name) -- edits that were still queued when the interface was reloaded
 		end
 	end)
 	if ns.isShaman then
-		Events.On("SPELLS_CHANGED", OnSpellsChanged)
+		Events.On("SPELLS_CHANGED", Group.CheckHello)
+		ScanGuilds()
 		C_Timer.After(Between(2, 4), function()
 			SendHello()
-			ns.Apply.Request() -- a plan kept from before a reload may already include us
+			ns.Apply.Request() -- a plan saved before a reload may already have assignments for this character
 		end)
 	end
 end
@@ -362,14 +565,20 @@ end
 local function Leave()
 	listening = false
 	Events.Off("CHAT_MSG_ADDON", OnMessage)
-	Events.Off("SPELLS_CHANGED", OnSpellsChanged)
+	Events.Off("UNIT_CONNECTION", OnConnectionChanged)
+	Events.Off("SPELLS_CHANGED", Group.CheckHello)
+	for _, event in ipairs(FRIEND_EVENTS) do
+		Events.Off(event, OnFriendsChanged)
+	end
 	Transport.Clear()
 	live.plan:Clear()
 	agreed:Clear()
-	live.known, firstSeen, pendingShares, demotedAt = {}, {}, {}, {}
-	pendingRequest, rankSignature, sentKnown = nil, nil, nil
+	ns.Trust.Forget()
+	live.known, live.notFollowing, live.versions, live.openTo = {}, {}, {}, {}
+	firstSeen, pendingShares, demotedAt, proposals, unanswered = {}, {}, {}, {}, nil
+	pendingRequest, rankSignature, sentHello = nil, nil, nil
 	if ns.isShaman then
-		ns.Apply.Request() -- back to this character's own picks
+		ns.Apply.Request() -- macros go back to this character's own preferences
 	end
 end
 
@@ -384,30 +593,39 @@ local function RankSignature()
 	return table.concat(ranks, ",")
 end
 
---- Anyone who has been here a while without answering doesn't have the addon. Look again
--- once that can be said of new arrivals.
-local function TrackShamans()
+--- Redraws the board once new shamans, and those who have reconnected, have had time to send a
+-- hello. Those who haven't are then shown as not having the addon. `before` is the previous
+-- roster.
+local function TrackShamans(before)
 	local present, isNew = {}, false
 	for _, shaman in ipairs(live.roster.shamans) do
 		present[shaman.name] = true
 		if not firstSeen[shaman.name] then
 			firstSeen[shaman.name] = GetTime()
 			isNew = true
-			-- An edit for them can also arrive before the news that they joined.
+			-- An edit for a new member can arrive before the roster update that adds them.
 			ScheduleShare(shaman.name, ROSTER_LAG + MyTurn(), ROSTER_LAG)
+		end
+		local previous = before.members[shaman.name]
+		if previous and shaman.online and not previous.online then
+			firstSeen[shaman.name] = GetTime()
+			isNew = true
 		end
 	end
 	for name in pairs(firstSeen) do
 		if not present[name] then
 			firstSeen[name], live.known[name] = nil, nil
+			live.notFollowing[name], live.versions[name], live.openTo[name] = nil, nil, nil
+			proposals[name] = nil
+			if unanswered == name then
+				unanswered = nil
+			end
 		end
 	end
 	if isNew then
 		C_Timer.After(ADDON_REPLY_TIME + 0.5, Group.NotifyChanged)
 	end
 end
-
-local OnRosterUpdate
 
 local function RetryNames()
 	if nameRetryScheduled then
@@ -424,6 +642,7 @@ local function RefreshRoster()
 	refreshScheduled = false
 	local before = live.roster
 	live.roster = Roster.Read()
+	ns.Trust.ForgetRelations()
 	for name, member in pairs(live.roster.members) do
 		local previous = before.members[name]
 		if previous and previous.rank > member.rank then
@@ -435,10 +654,14 @@ local function RefreshRoster()
 		if not listening then
 			Join()
 		end
-		TrackShamans()
+		TrackShamans(before)
 		local signature = RankSignature()
 		if rankSignature and signature ~= rankSignature then
 			ShareAll(ROSTER_LAG)
+		end
+		if ns.isShaman and (signature ~= rankSignature or live.roster.inRaid ~= before.inRaid
+			or live.roster.isQueued ~= before.isQueued) then
+			Group.CheckHello()
 		end
 		rankSignature = signature
 	elseif listening then
@@ -452,14 +675,14 @@ end
 
 function OnRosterUpdate()
 	if listening and not IsInGroup() then
-		RefreshRoster() -- at once, in case another group is joined straight away
+		RefreshRoster() -- immediately, in case the player joins another group in the same moment
 	elseif not refreshScheduled then
 		refreshScheduled = true
 		C_Timer.After(0, RefreshRoster)
 	end
 end
 
---- Removes saved choices of totems that have since been dropped from the addon.
+--- Removes assignments of totems that no longer exist in the addon.
 local function DropUnknownTotems(rows)
 	for _, row in pairs(rows) do
 		for element, cell in pairs(row) do
@@ -472,46 +695,68 @@ local function DropUnknownTotems(rows)
 	return rows
 end
 
---- `reloading` is true after /reload. After a real login the saved plan is kept only if it
--- is recent, because it could belong to an earlier group.
+--- Restores the saved plan. `reloading` is true after /reload. After a login the plan is kept
+-- only if the logout was recent, because the player may be in a different group by now.
 local function OnEnteringWorld(_, _, reloading)
 	Events.Off("PLAYER_ENTERING_WORLD", OnEnteringWorld)
 
 	local saved = ns.Settings.character.group
 	if not reloading and GetServerTime() - saved.savedAt > KEEP_AFTER_LOGOUT then
-		saved.rows, saved.agreed = {}, {}
+		saved.rows, saved.agreed, saved.editors, saved.guilds = {}, {}, {}, {}
 	end
 	live.plan = Assignments.New(DropUnknownTotems(saved.rows))
 	agreed = Assignments.New(DropUnknownTotems(saved.agreed))
 	RefreshRoster()
 
-	-- Just after login the group can take a moment to appear, so don't discard it too soon.
+	-- The group may not be available right after login, so the saved plan is kept for a while
+	-- first.
 	C_Timer.After(10, function()
 		if not listening then
 			live.plan:Clear()
 			agreed:Clear()
+			ns.Trust.Forget()
 		end
 	end)
 end
 
---- Call once at load.
+--- Applies a change to the settings that Core/Trust.lua uses.
+local function OnTrustChanged()
+	if ns.isShaman then
+		ScanGuilds()
+		ns.Apply.Request()
+		Group.CheckHello()
+	end
+	Group.NotifyChanged()
+end
+
+--- Call once, when the addon loads.
 function Group.Start()
 	C_ChatInfo.RegisterAddonMessagePrefix(Transport.PREFIX)
 	Events.On("PLAYER_ENTERING_WORLD", OnEnteringWorld)
 	Events.On("GROUP_ROSTER_UPDATE", OnRosterUpdate)
 	Events.On("PLAYER_ROLES_ASSIGNED", OnRosterUpdate)
+	for _, option in ipairs({ "ignoreQueued", "followInRaid", "followInGroup" }) do
+		ns.Options.OnChange(option, OnTrustChanged)
+	end
+	ns.Trust.OnChange(OnTrustChanged)
 	Events.On("PLAYER_LOGOUT", function()
 		ns.Settings.character.group.savedAt = GetServerTime()
 	end)
 end
 
 -------------------------------------------------------------------------------
--- For the board
+-- Functions for the raid board
 -------------------------------------------------------------------------------
 
---- The group to show, real or made up: { roster, plan, known }.
+--- Returns the data to show, for the real group or the example raid: { roster, plan, known,
+-- notFollowing, versions, openTo }.
 function Group.Shown()
 	return preview or live
+end
+
+--- Returns the data of the real group, even while the example raid is shown.
+function Group.Live()
+	return live
 end
 
 function Group.IsPreview()
@@ -523,35 +768,36 @@ function Group.SetPreview(group)
 	Group.NotifyChanged()
 end
 
+--- True if the player may change this shaman's totems.
 function Group.CanEdit(name)
-	local roster = Group.Shown().roster
-	return Roster.CanEdit(roster, roster.me, name)
+	local group = Group.Shown()
+	return Roster.CanEdit(group.roster, group.roster.me, name) or group == live and CanPropose(name)
 end
 
---- Makes one edit without sending it. Returns false if it isn't allowed or changes nothing.
+--- Applies one edit, or adds it to the shaman's proposal if the player has no rank. Nothing is
+-- sent yet. Returns false if the player may not make the edit or if it changes nothing.
 local function EditCell(name, element, key)
 	local group = Group.Shown()
-	if not Group.CanEdit(name) then
+	if Roster.CanEdit(group.roster, group.roster.me, name) then
+		return StoreEdit(group, name, element, key, group.roster.me)
+	elseif group ~= live or not CanPropose(name) then
 		return false
 	end
-	local before = {}
-	for other, cell in pairs(group.plan.rows[name] or {}) do
-		before[other] = cell -- cells are replaced, never edited, so this is a true copy
-	end
-	if not group.plan:Set(name, element, key, group.roster.me, GetServerTime()) then
+	local choice = key or Assignments.CLEARED
+	local proposed = proposals[name] or {}
+	if (proposed[element] or live.plan:Choice(name, element)) == choice then
 		return false
 	end
-	if group == live then
-		agreed.rows[name] = agreed.rows[name] or before
-	end
+	proposed[element] = choice
+	proposals[name] = proposed
 	return true
 end
 
---- Makes several edits, an array of { name, element, key }. Each shaman's row is sent once,
--- however many of its totems changed, and the window is redrawn once. `key` can also be
--- Assignments.OWN_CHOICE, or nil to clear the slot. Returns false if nothing changed.
+--- Applies several edits, given as an array of { name, element, key }. `key` is a totem key,
+-- Assignments.OWN_CHOICE, or nil to reset the slot. Each shaman's row is sent once and the
+-- window is redrawn once. Returns false if nothing changed.
 function Group.EditAll(edits)
-	local changed, isChanged = {}, {} -- names in order, and as a set
+	local changed, isChanged = {}, {} -- the names in order, and the same names as a set
 	for _, edit in ipairs(edits) do
 		if EditCell(edit.name, edit.element, edit.key) and not isChanged[edit.name] then
 			isChanged[edit.name] = true
@@ -564,7 +810,11 @@ function Group.EditAll(edits)
 
 	if not Group.IsPreview() then
 		for _, name in ipairs(changed) do
-			SendRow(name)
+			if CanIEdit(name) then
+				SendRow(name)
+			else
+				SendProposal(name)
+			end
 		end
 		if isChanged[live.roster.me] and ns.isShaman then
 			ns.Apply.Request()
@@ -574,22 +824,63 @@ function Group.EditAll(edits)
 	return true
 end
 
---- Makes one edit, as in EditAll.
+--- Applies a single edit. See EditAll.
 function Group.Edit(name, element, key)
 	return Group.EditAll({ { name = name, element = element, key = key } })
 end
 
---- True once a shaman has had time to answer and hasn't.
+--- Returns the name of a shaman who didn't make the change the player last asked for, or nil.
+-- Their client may be offline, or not have the player on its friends list.
+function Group.Unanswered()
+	return unanswered
+end
+
+--- True if a shaman has had time to send a hello and hasn't.
 function Group.LacksAddon(name)
 	local group = Group.Shown()
 	if group == preview then
 		return group.known[name] == nil
 	end
-	return group.known[name] == nil and name ~= group.roster.me
+	return group.known[name] == nil and group.versions[name] == nil and name ~= group.roster.me
 		and firstSeen[name] ~= nil and GetTime() - firstSeen[name] >= ADDON_REPLY_TIME
 end
 
---- The most recent change to anyone still in the group: shaman, element, cell.
+--- True if this shaman's macros don't use assignments made by `editor`. The second value is the
+-- reason; see Trust.Follows. If `editor` is left out, it stands for the player. In the player's
+-- own row, it then stands for everyone else.
+function Group.IgnoresAssignments(name, editor)
+	local group = Group.Shown()
+	local me = group.roster.me
+	if editor == name then
+		return false
+	elseif name == me and group == preview then
+		return ns.Trust.IsPaused() or not ns.Trust.FollowsSomeone("followInRaid"),
+			ns.Trust.IsPaused() and "paused" or "off"
+	elseif name == me and editor then
+		local follows, reason = ns.Trust.Follows(editor)
+		return not follows, reason
+	elseif name == me then
+		local reason = ns.Trust.IgnoresEveryone()
+		return reason ~= nil, reason
+	end
+	local ignored = group.notFollowing[name]
+	if type(ignored) == "table" then
+		return ignored[editor or me] or false, "refused"
+	end
+	return ignored or false, "off"
+end
+
+--- Returns Group.INCOMPATIBLE if this shaman's version can't exchange messages with this one, or
+-- their version number if it is older than this one. Otherwise returns nil.
+function Group.OtherVersion(name)
+	local version = Group.Shown().versions[name]
+	if version == Group.INCOMPATIBLE or version and ns.Version.IsNewer(ns.Version.MINE, version) then
+		return version
+	end
+	return nil
+end
+
+--- Returns the most recent change to a current member of the group: shaman, element, cell.
 function Group.LatestChange()
 	local group = Group.Shown()
 	local latestName, latestElement, latest

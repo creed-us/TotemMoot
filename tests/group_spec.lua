@@ -1,11 +1,11 @@
---- Complete copies of the addon talking to each other.
+--- Tests synchronization with several complete copies of the addon.
 
 local lu = require("luaunit")
 local Raid = require("raid")
 
 TestGroup = {}
 
-local SETTLE = 40 -- seconds; longer than every delay in Sync/Group.lua
+local SETTLE = 40 -- seconds; longer than any delay in Sync/Group.lua
 
 local function NewRaid(seed)
 	local raid = Raid.New({
@@ -29,6 +29,18 @@ local function AssertAgreement(raid, context)
 	end
 end
 
+--- Checks that everyone agrees with the leader about the rows they may send: assistants about all
+-- rows, and shamans about their own.
+local function AssertEditorsAgree(raid, leader, context)
+	for first, player in pairs(raid.players) do
+		local function canEdit(name)
+			local roster = player.ns.Group.Live().roster
+			return player.ns.Roster.CanEdit(roster, roster.me, name)
+		end
+		lu.assertEquals(raid:View(first, canEdit), raid:View(leader, canEdit), first .. " disagrees " .. context)
+	end
+end
+
 function TestGroup:testAnEditReachesEveryoneWithItsAuthor()
 	local raid = NewRaid()
 	lu.assertTrue(raid:Edit("Lead", "Sham", "air", "windfury"))
@@ -47,7 +59,7 @@ function TestGroup:testWhoMayEdit()
 	lu.assertFalse(raid:Edit("Lead", "Watcher", "air", "grounding"), "not a shaman")
 end
 
---- A modified client could send anything, so receivers check for themselves.
+--- A modified client can send anything, so each receiver has to check permissions itself.
 function TestGroup:testAForgedRowIsIgnored()
 	local raid = NewRaid()
 	local forged = "1R:Sham Three:a,8512,1000100,Lead One"
@@ -142,7 +154,7 @@ function TestGroup:testANewAssistantsFirstEditIsNotLost()
 	for seed = 1, 20 do
 		local raid = NewRaid(seed)
 		raid:SetRank("Other", 1)
-		-- Edit as soon as their own client knows, while others may not.
+		-- Edit as soon as the editor's own client knows, while other clients may not.
 		local edited
 		for _ = 1, 100 do
 			edited = edited or raid:Edit("Other", "Sham", "air", "windfury")
@@ -155,8 +167,9 @@ function TestGroup:testANewAssistantsFirstEditIsNotLost()
 	end
 end
 
---- Two people are promoted together and both edit one shaman at once. A slower client turns
--- both away. Hearing each other must not convince everyone that the row has been shared.
+--- Two members are promoted at once and both edit the same shaman. A slower client rejects both
+-- rows. Each editor hears the other's row, and must not conclude from it that the row has
+-- reached everyone.
 function TestGroup:testEditsTurnedAwayBySlowerClientsAreRepeated()
 	local raid = NewRaid()
 	raid:Member("Other").rank, raid:Member("Sham").rank = 1, 1
@@ -217,7 +230,104 @@ function TestGroup:testShowsWhoHasTheAddon()
 	lu.assertFalse(group.LacksAddon("Late Seven"), "they haven't had time to answer")
 end
 
---- Joining a full raid must not set off a storm of messages.
+--- Ticks only the values given, for raids.
+local function Follow(ns, ...)
+	local ticked = { leader = false, assistants = false, guild = false, friends = false }
+	for _, value in ipairs({ ... }) do
+		ticked[value] = true
+	end
+	ns.Options.Set("followInRaid", ticked)
+end
+
+function TestGroup:testNotFollowingIsShownToOthers()
+	local raid = NewRaid()
+	local lead, sham = raid.players.Lead.ns, raid.players.Sham.ns
+	lu.assertFalse(lead.Group.IgnoresAssignments("Sham Three"))
+	Follow(sham)
+	lu.assertTrue(sham.Group.IgnoresAssignments("Sham Three"), "their own board knows at once")
+	local before = raid.sent
+	for _ = 1, 5 do
+		sham.Group.CheckHello()
+	end
+	raid:Run(5)
+	lu.assertEquals(raid.sent - before, 1)
+	lu.assertTrue(lead.Group.IgnoresAssignments("Sham Three"))
+	lu.assertTrue(lead.Group.Shown().known["Sham Three"].windfury, "still known to have the addon")
+	lu.assertTrue(raid:Edit("Lead", "Sham", "air", "windfury"), "and can still be given totems")
+
+	raid:Join({ first = "Late", surname = "Seven" })
+	raid:Run(SETTLE)
+	lu.assertTrue(raid.players.Late.ns.Group.IgnoresAssignments("Sham Three"))
+	Follow(sham, "leader", "assistants")
+	sham.Group.CheckHello()
+	raid:Run(5)
+	lu.assertFalse(lead.Group.IgnoresAssignments("Sham Three"))
+end
+
+--- 1.0.0-beta2 and earlier treat every number in a hello as a spell ID. They skip the ones they
+-- don't know and ignore the rest.
+function TestGroup:testHelloCanBeReadByOlderVersions()
+	local ns = NewRaid().players.Lead.ns
+	local codec = ns.Codec
+	local isSpell = {}
+	for _, totem in pairs(ns.Totems.byKey) do
+		isSpell[totem.spell] = true
+	end
+	local hello = codec.EncodeHello({
+		known = { windfury = true, strength = true }, follows = false, refused = {},
+		openTo = { guild = true, friends = true }, version = "1.0.0-rc1",
+	})
+	local spells = {}
+	for number in hello:match("^1H:?(.*)$"):gmatch("%d+") do
+		if isSpell[tonumber(number)] then
+			spells[#spells + 1] = number
+		end
+	end
+	lu.assertEquals(spells, { "8075", "8512" })
+	lu.assertFalse(codec.Decode(hello).follows)
+	lu.assertTrue(codec.Decode("1H:8075,8512").follows, "and theirs by us")
+	lu.assertEquals(codec.EncodeRequest("1.0.0"):match("^(%d)(%u):?(.*)$"), "1")
+end
+
+--- The assistant misses a change while reloading, and only the leader can send it again. The leader
+-- asks for the plan just before the assistant would.
+function TestGroup:testTheLeadersRequestDoesNotReplaceAnAssistants()
+	local raid = NewRaid()
+	raid:Edit("Lead", "Quiet", "earth", "tremor")
+	raid:Reload("Assist")
+	raid:Run(1)
+	raid.players.Assist.client:Fire("CHAT_MSG_ADDON", "TotemMoot", "1Q:v1.0.0", "RAID", "Lead One")
+	raid:Run(SETTLE)
+	AssertAgreement(raid)
+	lu.assertStrContains(raid:View("Assist"), "Quiet Six earth tremor")
+end
+
+--- Other addons share the same bandwidth, so messages are sent at intervals.
+function TestGroup:testMessagesAreSpacedOut()
+	local raid = NewRaid()
+	local lead = raid.players.Lead
+	local times = {}
+	local send = lead.env.C_ChatInfo.SendAddonMessage
+	lead.env.C_ChatInfo.SendAddonMessage = function(...)
+		times[#times + 1] = raid.clock
+		return send(...)
+	end
+	local edits = {}
+	for _, name in ipairs({ "Sham Three", "Other Four", "Assist Two", "Quiet Six" }) do
+		edits[#edits + 1] = { name = name, element = "air", key = "windfury" }
+	end
+	local start = raid.clock
+	lead.ns.Group.EditAll(edits)
+	lu.assertEquals(times[1], start, "the first goes at once")
+	raid:Run(5)
+	lu.assertEquals(#times, 4)
+	for index = 2, #times do
+		lu.assertTrue(times[index] - times[index - 1] >= 0.5)
+	end
+	AssertAgreement(raid)
+end
+
+--- Joining a full raid must cause only a limited number of messages.
 function TestGroup:testAJoinerCausesFewMessages()
 	local members = { { first = "Lead", surname = "One", rank = 2 } }
 	for index = 1, 9 do
@@ -236,13 +346,31 @@ function TestGroup:testAJoinerCausesFewMessages()
 	local before = raid.sent
 	raid:Join({ first = "Late", surname = "Seven" })
 	raid:Run(SETTLE)
-	-- One request, nine rows, a hello from each of eleven shamans, and the joiner's second.
+	-- One request, nine rows, a hello from each of the eleven shamans, and the new member's
+	-- second hello.
 	lu.assertTrue(raid.sent - before <= 24, "sent " .. raid.sent - before)
 end
 
---- Everything at once, many times over. Whatever happens, once things are quiet every
--- client must show the same plan.
-function TestGroup:testRandomRaidsAlwaysEndInAgreement()
+local CATCH_UP = 10 -- seconds; longer than a client needs to receive the plan after it starts
+
+--- Puts everyone in the same guild and lets guild members change every shaman's totems.
+local function OpenToGuild(raid)
+	for _, member in ipairs(raid.members) do
+		member.guild = true
+	end
+	for _, player in pairs(raid.players) do
+		Follow(player.ns, "leader", "assistants", "guild")
+	end
+	raid:RosterChanged()
+	raid:Run(SETTLE)
+end
+
+--- Makes random edits, rank changes, reloads and, if `canDisconnect` is true, disconnects. In
+-- every other raid, members without a rank can also edit the shamans who have the addon. If
+-- `isPatient` is true, players who have just reloaded or come back aren't given the lead, and
+-- don't change ranks as leader, until they have had time to receive the plan. Calls `check` for
+-- each raid when all messages have been delivered.
+local function RunRandomRaids(canDisconnect, isPatient, check)
 	local names = { "Lead", "Assist", "Sham", "Other", "Watcher" }
 	local totems = {
 		earth = { "strength", "tremor", "stoneskin" }, fire = { "searing", "magma" },
@@ -250,48 +378,83 @@ function TestGroup:testRandomRaidsAlwaysEndInAgreement()
 	}
 	local elements = { "earth", "fire", "water", "air" }
 
-	-- For a longer hunt: SEEDS=1000-1999 lua tests/run_tests.lua -p Random
+	-- To run more seeds: SEEDS=1000-1999 lua tests/run_tests.lua -p Random
 	local first, last = (os.getenv("SEEDS") or "1-60"):match("(%d+)-(%d+)")
-	local edits = 0
+	local edits, proposals = 0, 0
 	for seed = tonumber(first), tonumber(last) do
 		local raid = NewRaid(seed)
+		if seed % 2 == 0 then
+			OpenToGuild(raid)
+		end
+		local leader = "Lead"
+		local startedAt = {}
+		local function IsReady(name)
+			return raid.players[name] and not (isPatient and startedAt[name]
+				and raid.clock - startedAt[name] < CATCH_UP)
+		end
 		for _ = 1, 60 do
 			local who = names[math.random(#names)]
-			local action = math.random(20)
-			if action <= 14 then
+			local action = math.random(canDisconnect and 22 or 20)
+			if not raid.players[who] then
+				if action > 14 then
+					raid:Reconnect(who)
+					startedAt[who] = raid.clock
+				end
+			elseif action <= 14 then
 				local element = elements[math.random(4)]
 				local choices = totems[element]
-				local pick = math.random(#choices + 2) -- the last two clear it, or leave it to the shaman
+				local pick = math.random(#choices + 2) -- the last two values reset the slot or set Own choice
 				local target = ({ "Assist", "Sham", "Other", "Quiet" })[math.random(4)]
 				if raid:Edit(who, target, element, pick == #choices + 2 and "" or choices[pick]) then
 					edits = edits + 1
+					if who ~= target and raid:Member(who).rank == 0 then
+						proposals = proposals + 1
+					end
 				end
 			elseif action <= 16 then
 				raid:SetLocked(who, math.random() < 0.5)
 			elseif action == 17 then
 				raid:Reload(who)
-			elseif action == 18 and who ~= "Lead" then
-				raid:SetRank(who, math.random(0, 1))
-			elseif action == 19 then
-				-- Pass the lead to someone else.
-				for _, member in ipairs(raid.members) do
-					if member.rank == 2 then member.rank = 0 end
-				end
+				startedAt[who] = raid.clock
+			elseif action == 18 and who ~= leader and IsReady(leader) then
+				raid:SetRank(who, math.random(0, 1)) -- only a leader who is online can do this
+			elseif action == 19 and who ~= leader and IsReady(who) then
+				raid:Member(leader).rank = 0
 				raid:SetRank(who, 2)
+				leader = who
+			elseif action >= 21 then
+				raid:Disconnect(who)
 			end
 			raid:Run(math.random() * 2)
 		end
 		for _, name in ipairs(names) do
+			if not raid.players[name] then
+				raid:Reconnect(name)
+			end
 			raid:SetLocked(name, false)
 		end
 		raid:Run(SETTLE)
-		AssertAgreement(raid, "with seed " .. seed)
+		check(raid, leader, "with seed " .. seed)
 	end
 	lu.assertTrue(edits > (last - first + 1) * 10, "the raids must be busy enough to prove something")
+	lu.assertTrue(proposals > (last - first + 1) * 3, "and members without a rank must take part")
+end
+
+function TestGroup:testRandomRaidsAlwaysEndInAgreement()
+	RunRandomRaids(false, true, function(raid, _, context)
+		AssertAgreement(raid, context)
+	end)
+end
+
+--- An edit is lost if everyone who has it and may share it disconnects or loses their rank before
+-- another of them has received it. Members who can't edit the row may then show another version of
+-- it. The leader, the assistants and the shaman still agree.
+function TestGroup:testRandomRaidsWithDisconnectsAgreeAboutTheRowsTheyEdit()
+	RunRandomRaids(true, false, AssertEditorsAgree)
 end
 
 -------------------------------------------------------------------------------
--- What an assignment does to the shaman who receives it
+-- How assignments affect the shaman who receives them
 -------------------------------------------------------------------------------
 
 function TestGroup:testAssignmentsReachOnlyWhatWasOptedInto()
@@ -325,7 +488,7 @@ function TestGroup:testUnassignedAndNotFollowingBothUseTheShamansOwnPick()
 	raid:Run(2)
 	lu.assertStrContains(sham.client:Macro("Moot Air"), "Grounding")
 
-	sham.ns.Loadout.SetFollowsGroup(false)
+	Follow(sham.ns)
 	raid:Edit("Lead", "Sham", "air", "windfury")
 	raid:Run(2)
 	lu.assertStrContains(sham.client:Macro("Moot Air"), "Grounding")
@@ -381,7 +544,7 @@ function TestGroup:testSmallGroupAssistantsDoNotExist()
 	lu.assertTrue(canEdit(roster, "Lead One", "Sham Three"))
 end
 
---- The game only lets through about one message a second, after the first ten.
+--- The game allows about one message per second after a burst of ten.
 function TestGroup:testSeveralEditsSendEachRowOnce()
 	local raid = NewRaid()
 	local before = raid.sent
@@ -398,7 +561,8 @@ function TestGroup:testSeveralEditsSendEachRowOnce()
 	lu.assertFalse(raid.players.Lead.ns.Group.EditAll(edits), "nothing left to change")
 end
 
---- The game can report a new arrival before it knows their name, and not tell us when it does.
+--- The game can report a new member before their name is available, and may not send another
+-- event when it is.
 function TestGroup:testANameThatLoadsLateIsPickedUp()
 	local raid = NewRaid()
 	local lead = raid.players.Lead

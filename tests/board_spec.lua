@@ -1,4 +1,4 @@
---- Drives the raid board through its controls.
+--- Tests the raid board by clicking its controls.
 
 local lu = require("luaunit")
 local shaman = require("shaman")
@@ -89,9 +89,9 @@ function TestBoard:testLockedCellsDoNotOpenAMenu()
 		{ first = "Thrainn", surname = "Mysticae", class = "SHAMAN" },
 		{ first = "Mira", surname = "Vale", class = "SHAMAN", rank = 2 },
 	}, true)
-	Click(board.list.rows[1].cells[1]) -- Mira's
+	Click(board.list.rows[1].cells[1]) -- Mira's slot
 	lu.assertNil(c.menu)
-	Click(board.list.rows[2].cells[1]) -- our own
+	Click(board.list.rows[2].cells[1]) -- the player's own slot
 	lu.assertNotNil(c.menu)
 end
 
@@ -256,22 +256,74 @@ function TestBoard:testJoiningAGroupEndsTheExample()
 	lu.assertEquals(board.list.rows[1].label.text_, "Mira")
 end
 
+function TestBoard:testShamansNotFollowingAreGreyedOutButCanBeAssigned()
+	local c, ns, board = SmallGroup()
+	local row = board.list.rows[1]
+	ns.Group.Shown().notFollowing["Mira Vale"] = true
+	Click(row.cells[1])
+	Choose(c, "Windfury")
+	lu.assertEquals(row.note.text_, ns.L.NOTE_IGNORES)
+	lu.assertEquals(row.cells[1].label.text_, "Windfury")
+	lu.assertTrue(row.cells[1].icon.desaturated)
+	lu.assertFalse(board.list.rows[2].cells[1].icon.desaturated or false)
+	lu.assertEquals(board.list.rows[2].note.text_, "")
+end
+
+--- Opens My Macros as Mira, after the leader has assigned one of Mira's totems.
+local function AssignedByTheLeader(element, key)
+	local c, ns = Open({
+		{ first = "Mira", surname = "Vale", class = "SHAMAN" },
+		{ first = "Bran", surname = "Holt", class = "MAGE", rank = 2 },
+	}, false)
+	ns.Group.Live().plan:Set("Mira Vale", element, key, "Bran Holt", 1)
+	ns.Window.Open("macros")
+	return c, ns, TotemMootFrame.tabs[2].panel
+end
+
+--- Clears the leader's entry in the dropdown for groups.
+local function FollowNobody(macros)
+	local dropdown = macros.follow.inGroup
+	lu.assertEquals(dropdown.getText(), "Leader, Trusted")
+	lu.assertTrue(dropdown.options[1].selected)
+	dropdown.options[1].pick()
+	lu.assertEquals(dropdown.getText(), "Trusted") -- the trusted list is empty
+	lu.assertFalse(dropdown.options[1].selected)
+end
+
+function TestBoard:testMyMacrosPointsOutADifferentAssignment()
+	local c, ns, macros = AssignedByTheLeader("air", "windfury")
+	ns.Loadout.SetPick("air", "grounding")
+	macros:Refresh()
+	local tip, lines = macros.rows[1].difference, {}
+	GameTooltip.SetText = function(_, text) lines = { text } end
+	GameTooltip.AddLine = function(_, text) table.insert(lines, text) end
+	lu.assertTrue(tip.shown)
+	lu.assertFalse(macros.rows[2].difference.shown, "nothing assigned")
+	tip.scripts.OnEnter(tip)
+	lu.assertEquals(lines, { "Bran Holt assigned Windfury Totem.", "Your macros use it instead of Grounding Totem." })
+
+	FollowNobody(macros)
+	lu.assertTrue(tip.shown, "also when it isn't used")
+	tip.scripts.OnEnter(tip)
+	lu.assertEquals(lines[2], "You're not following group assignments. Your macros use Grounding Totem.")
+
+	ns.Loadout.SetPick("air", "windfury")
+	macros:Refresh()
+	lu.assertFalse(tip.shown, "no difference")
+end
+
 function TestBoard:testMyMacrosSaysWhoAssignedATotem()
-	local c, ns = SmallGroup()
-	ns.Group.Edit("Thrainn Mysticae", "earth", "strength")
-	Click(TotemMootFrame.tabs[2].button)
-	local macros = TotemMootFrame.tabs[2].panel
+	local c, _, macros = AssignedByTheLeader("earth", "strength")
 	lu.assertTrue(macros:IsVisible())
 	lu.assertFalse(TotemMootFrame.tabs[1].panel:IsVisible())
-	lu.assertStrContains(macros.rows[2].status.text.text_, "Thrainn Mysticae assigned Strength of Earth Totem")
+	lu.assertStrContains(macros.rows[2].status.text.text_, "Bran Holt assigned Strength of Earth Totem")
 
-	macros.follow.follow.checked = false
-	Click(macros.follow.follow)
+	FollowNobody(macros)
 	lu.assertEquals(macros.rows[2].status.text.text_, "")
 	lu.assertEquals(c.writes, 0)
 end
 
---- Every message the board can show needs words; a missing one would show its key.
+--- Without a text for a warning, the board would show the name of the missing key.
 function TestBoard:testEveryBoardMessageHasText()
 	local _, ns = Open()
 	for _, key in ipairs({ "PROBLEM_duplicate", "PROBLEM_exclusive", "PROBLEM_unknown",

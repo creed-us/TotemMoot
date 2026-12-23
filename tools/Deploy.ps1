@@ -3,15 +3,17 @@
     Exports Totem Moot to the WoW: Forever AddOns folder.
 
 .DESCRIPTION
-    Checks the Lua, runs the tests, then replaces <AddOns>\TotemMoot with exactly the files
-    the TOC loads. No other addon folder is touched. In game, type /reload; restart the game
-    if a file was added or the TOC changed.
+    Runs the tests and checks the Lua syntax, then replaces <AddOns>\TotemMoot with the files
+    listed in the TOC, Bindings.xml and the Media folder. Other addon folders are not changed.
+
+    Type /reload in game to load the new version. If a file was added or the TOC changed,
+    restart the game.
 
 .PARAMETER Probe
-    Exports the in-game test addon (TotemMootProbe) as well.
+    Also exports the in-game test addon, TotemMootProbe.
 
 .PARAMETER RemoveProbe
-    Deletes the exported test addon and stops.
+    Deletes the exported test addon and does nothing else.
 
 .PARAMETER AddOns
     The AddOns folder to export to.
@@ -31,7 +33,7 @@ Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
-# Deletes an exported addon folder, but only one that is recognisably ours.
+# Deletes an exported addon folder. Stops if the folder is a link or doesn't contain the addon's TOC.
 function Remove-Export([string] $Name) {
     $target = Join-Path $AddOns $Name
     if (-not (Test-Path -LiteralPath $target)) { return }
@@ -41,12 +43,12 @@ function Remove-Export([string] $Name) {
         throw "$target is a link, not a normal folder. Remove it yourself, then export again."
     }
     if (-not (Test-Path -LiteralPath (Join-Path $target "$Name.toc"))) {
-        throw "$target exists but has no $Name.toc, so it may not be ours. Nothing was changed."
+        throw "$target exists but has no $Name.toc, so it may belong to another addon. Nothing was changed."
     }
     Remove-Item -LiteralPath $target -Recurse -Force
 }
 
-# The files a TOC loads, relative to its folder.
+# Returns the files listed in a TOC, relative to its folder.
 function Get-TocFile([string] $Toc) {
     Get-Content -LiteralPath $Toc |
         ForEach-Object { $_.Trim() } |
@@ -57,7 +59,7 @@ function Export-AddOn([string] $Name, [string] $Source) {
     $toc = Join-Path $Source "$Name.toc"
     $files = @(Get-TocFile $toc)
 
-    # Check everything before the old export is removed.
+    # Check all files before removing the previous export.
     foreach ($file in $files) {
         $path = Join-Path $Source $file
         if (-not (Test-Path -LiteralPath $path)) { throw "$Name.toc lists $file, which does not exist." }
@@ -75,11 +77,15 @@ function Export-AddOn([string] $Name, [string] $Source) {
         Copy-Item -LiteralPath (Join-Path $Source $file) -Destination $destination
     }
 
-    # Artwork isn't listed in the TOC.
+    # The game loads Bindings.xml by itself. It must not be listed in the TOC.
+    $bindings = Join-Path $Source 'Bindings.xml'
+    if (Test-Path -LiteralPath $bindings) { Copy-Item -LiteralPath $bindings -Destination $target }
+
+    # Textures aren't listed in the TOC.
     $media = Join-Path $Source 'Media'
     if (Test-Path -LiteralPath $media) { Copy-Item -LiteralPath $media -Destination $target -Recurse }
 
-    # The packager fills in the version on release; mark local exports so they stand out.
+    # The packager sets the version of a release. Local exports get the date and time instead.
     $stamp = 'dev ' + (Get-Date -Format 'yyyy-MM-dd HH:mm')
     $text = [IO.File]::ReadAllText($toc).Replace('@project-version@', $stamp)
     [IO.File]::WriteAllText((Join-Path $target "$Name.toc"), $text)
