@@ -1,0 +1,465 @@
+local _, ns = ...
+
+--- The tab where a shaman chooses totems and opts into macros and a Call.
+
+local MyMacros = { WIDTH = 540, HEIGHT = 502 }
+ns.MyMacros = MyMacros
+
+local L = ns.L
+local Loadout, MacroWriter, CallWriter = ns.Loadout, ns.MacroWriter, ns.CallWriter
+local Apply, Spells, Totems, Events = ns.Apply, ns.Spells, ns.Totems, ns.Events
+local Widgets = ns.Widgets
+local NewCheckbox, NewDropdown, NewText = Widgets.NewCheckbox, Widgets.NewDropdown, Widgets.NewText
+local SetTooltip, EMPTY_ICON = Widgets.SetTooltip, Widgets.EMPTY_ICON
+
+local WIDTH = MyMacros.WIDTH
+local ROWS_TOP = -92
+local ROW_HEIGHT = 46
+local HEADER_OFFSET = 16 -- how far a heading sits above the row it describes
+local ELEMENT_ROW_SPACING = ROW_HEIGHT + 14 -- leaves room for each row's heading
+local OPTIONS_TOP = ROWS_TOP - 3 * ELEMENT_ROW_SPACING - ROW_HEIGHT - 10
+local SEQUENCE_ICON = "Interface\\Icons\\Ability_Shaman_TotemRelocation" -- four totems, from Totemic Call
+local COLUMN_TOTEM, COLUMN_MACRO, COLUMN_SEQUENCE, COLUMN_FIX = 72, 296, 400, 436
+
+local RESETS = { "combat/15", "combat", "15", "target/combat/15" }
+
+-- Status colours. The words carry the meaning; colour only helps scanning.
+local QUIET, GOOD, ATTENTION = { 0.6, 0.6, 0.6 }, { 0.4, 0.9, 0.4 }, { 1, 0.7, 0.2 }
+local STATE_COLOR = {
+	ok = GOOD,
+	nopick = QUIET,
+	create = QUIET,
+	update = QUIET,
+	pending = QUIET,
+	assigned = QUIET,
+}
+
+local panel
+
+-------------------------------------------------------------------------------
+-- Small pieces
+-------------------------------------------------------------------------------
+
+--- Runs a change to the player's choices, then acts on it. Apply redraws the window.
+local function Change(fn, ...)
+	fn(...)
+	Apply.Request()
+end
+
+--- A status line with an optional button that resolves the problem it describes.
+local function NewStatus(parent, onFix)
+	local status = { text = NewText(parent, "GameFontHighlightSmall", COLUMN_TOTEM + 4, -29, "") }
+	status.text:SetWidth(COLUMN_FIX - COLUMN_TOTEM - 12)
+	status.text:SetWordWrap(false)
+
+	status.fix = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	status.fix:SetSize(84, 20)
+	status.fix:SetPoint("TOPLEFT", COLUMN_FIX, -5) -- centred on the row's checkboxes
+	status.fix:SetScript("OnClick", onFix)
+
+	function status:Set(state, text, fixLabel)
+		self.text:SetText(text or "")
+		self.text:SetTextColor(unpack(STATE_COLOR[state] or ATTENTION))
+		self.fix:SetShown(fixLabel ~= nil)
+		if fixLabel then
+			self.fix:SetText(fixLabel)
+		end
+	end
+	return status
+end
+
+-------------------------------------------------------------------------------
+-- Macros
+-------------------------------------------------------------------------------
+
+StaticPopupDialogs.TOTEMMOOT_REPLACE_MACRO = {
+	text = L.REPLACE_CONFIRM,
+	button1 = YES,
+	button2 = NO,
+	OnAccept = function(_, kind)
+		Change(MacroWriter.Overwrite, kind)
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+}
+
+--- Recreating needs no confirmation; replacing the player's text does.
+local function FixMacro(kind)
+	if MacroWriter.State(kind) == "missing" then
+		Change(MacroWriter.Overwrite, kind)
+	else
+		StaticPopup_Show("TOTEMMOOT_REPLACE_MACRO", MacroWriter.NAMES[kind], MacroWriter.Body(kind), kind)
+	end
+end
+
+local function SetMacroManaged(kind, managed)
+	if managed then
+		Change(MacroWriter.OptIn, kind)
+	else
+		Change(Loadout.SetManaged, kind, false)
+	end
+end
+
+--- The macro's icon, for dragging to an action bar. `getKind` because rows change element.
+local function NewMacroButton(parent, x, y, getKind)
+	local button = CreateFrame("Button", nil, parent)
+	button:SetSize(26, 26)
+	button:SetPoint("TOPLEFT", x, y)
+	button.icon = button:CreateTexture(nil, "ARTWORK")
+	button.icon:SetAllPoints()
+	button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+	button:RegisterForDrag("LeftButton")
+
+	local function PickUp()
+		local index = MacroWriter.Index(getKind())
+		if index and not InCombatLockdown() then
+			PickupMacro(index)
+		end
+	end
+	button:SetScript("OnDragStart", PickUp)
+	button:SetScript("OnClick", PickUp)
+
+	SetTooltip(button, function()
+		GameTooltip:SetText(MacroWriter.NAMES[getKind()], 1, 1, 1)
+		GameTooltip:AddLine(MacroWriter.Body(getKind()), 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine(InCombatLockdown() and L.TIP_PICKUP_COMBAT or L.TIP_PICKUP, nil, nil, nil, true)
+	end)
+	return button
+end
+
+--- Name of the first totem in the sequence that can hold it up, if any.
+local function SequenceBlocker()
+	for _, key in ipairs(Loadout.SequenceKeys()) do
+		if Spells.HasCooldown(key) then
+			return Spells.Name(key)
+		end
+	end
+end
+
+--- Updates everything about one macro on whichever row shows it.
+local function RefreshMacro(kind, checkbox, button, status, icon)
+	local state = MacroWriter.State(kind)
+	checkbox:SetChecked(state ~= "off")
+	button:SetShown(state ~= "off" and MacroWriter.Index(kind) ~= nil)
+	button.icon:SetTexture(icon or EMPTY_ICON)
+
+	if state == "off" then
+		status:Set("ok", nil)
+		return
+	end
+	-- Say why nothing seems to have happened right where the player clicked.
+	local waiting = (state == "create" or state == "update") and Apply.WaitingFor()
+	if waiting then
+		status:Set("waiting", L["WAITING_" .. waiting])
+		return
+	end
+	local blocker = kind == "sequence" and state == "ok" and SequenceBlocker()
+	if blocker then
+		status:Set("cooldown", L.SEQUENCE_COOLDOWN:format(blocker))
+	else
+		local fixable = state == "missing" or state == "edited" or state == "nametaken"
+		status:Set(state, L["STATE_" .. state], fixable and L["FIX_" .. state] or nil)
+	end
+end
+
+-------------------------------------------------------------------------------
+-- Element rows
+-------------------------------------------------------------------------------
+
+local function BuildTotemMenu(row, root)
+	local element = row.element
+	local function IsSelected(key)
+		return (Loadout.Pick(element) or false) == key
+	end
+	local function Select(key)
+		Change(Loadout.SetPick, element, key or nil)
+	end
+
+	root:CreateRadio(L.NO_PREFERENCE, IsSelected, Select, false)
+	Widgets.AddTotems(root, element, function(totem)
+		-- Keep showing a chosen totem that a respec has made unavailable.
+		return Spells.IsKnown(totem.key) or Loadout.Pick(element) == totem.key
+	end, function(totem)
+		root:CreateRadio(Widgets.TotemLabel(totem.key), IsSelected, Select, totem.key)
+	end)
+end
+
+local function NewArrow(row, direction, y, step, tip)
+	local arrow = CreateFrame("Button", nil, row)
+	arrow:SetSize(16, 16)
+	arrow:SetPoint("TOPLEFT", 50, y)
+	local texture = "Interface\\Buttons\\UI-ScrollBar-Scroll" .. direction .. "Button-"
+	arrow:SetNormalTexture(texture .. "Up")
+	arrow:SetPushedTexture(texture .. "Down")
+	arrow:SetDisabledTexture(texture .. "Disabled")
+	arrow:SetHighlightTexture(texture .. "Highlight", "ADD")
+	for _, region in ipairs({
+		arrow:GetNormalTexture(), arrow:GetPushedTexture(),
+		arrow:GetDisabledTexture(), arrow:GetHighlightTexture(),
+	}) do
+		region:SetTexCoord(0.25, 0.75, 0.25, 0.75)
+	end
+	arrow:SetScript("OnClick", function()
+		Change(Loadout.Move, row.position, row.position + step)
+	end)
+	SetTooltip(arrow, function()
+		GameTooltip:SetText(tip, 1, 1, 1)
+		GameTooltip:AddLine(L.TIP_ORDER_USE, nil, nil, nil, true)
+	end)
+	return arrow
+end
+
+local function NewElementRow(parent, position)
+	local row = CreateFrame("Frame", nil, parent)
+	row:SetSize(WIDTH - 24, ROW_HEIGHT)
+	row:SetPoint("TOPLEFT", 12, ROWS_TOP - (position - 1) * ELEMENT_ROW_SPACING)
+	row.position = position
+	row.element = Loadout.Order()[position] -- the dropdown builds its menu as soon as it exists
+
+	row.header = NewText(row, "GameFontNormalSmall", 10, HEADER_OFFSET, "")
+	row.icon = row:CreateTexture(nil, "ARTWORK")
+	row.icon:SetSize(34, 34)
+	row.icon:SetPoint("TOPLEFT", 10, -3)
+
+	row.up = NewArrow(row, "Up", -4, -1, L.TIP_MOVE_UP)
+	row.down = NewArrow(row, "Down", -20, 1, L.TIP_MOVE_DOWN)
+
+	row.dropdown = NewDropdown(row, COLUMN_TOTEM, -2, 205, function(root)
+		BuildTotemMenu(row, root)
+	end)
+
+	row.manage = NewCheckbox(row, COLUMN_MACRO, -2, function(checked)
+		SetMacroManaged(row.element, checked)
+	end)
+	SetTooltip(row.manage, function()
+		GameTooltip:SetText(L.TIP_MANAGE_TITLE:format(MacroWriter.NAMES[row.element]), 1, 1, 1)
+		GameTooltip:AddLine(L.TIP_MANAGE_ELEMENT:format(L[row.element]), nil, nil, nil, true)
+		GameTooltip:AddLine(L.TIP_MANAGE_OFF, 0.8, 0.8, 0.8, true)
+	end)
+	row.macro = NewMacroButton(row, COLUMN_MACRO + 32, -2, function()
+		return row.element
+	end)
+
+	row.inSequence = NewCheckbox(row, COLUMN_SEQUENCE, -2, function(checked)
+		Change(Loadout.SetInSequence, row.element, checked)
+	end)
+	SetTooltip(row.inSequence, function()
+		GameTooltip:SetText(L.TIP_IN_SEQUENCE:format(L[row.element]))
+	end)
+
+	row.status = NewStatus(row, function()
+		FixMacro(row.element)
+	end)
+	return row
+end
+
+local function RefreshElementRow(row)
+	row.element = Loadout.Order()[row.position]
+	local key, assignedBy = Loadout.Current(row.element)
+	local icon = key and Spells.Icon(key)
+
+	row.header:SetText(L[row.element])
+	row.icon:SetTexture(icon or EMPTY_ICON)
+	row.icon:SetDesaturated(key == nil)
+	row.up:SetEnabled(row.position > 1)
+	row.down:SetEnabled(row.position < #panel.rows)
+	row.dropdown:GenerateMenu()
+	row.inSequence:SetChecked(Loadout.IsInSequence(row.element))
+	RefreshMacro(row.element, row.manage, row.macro, row.status, icon)
+
+	-- The group's choice is in use, not the one in the dropdown, so say so. Anything that
+	-- needs the player's attention stays instead.
+	local state = MacroWriter.State(row.element)
+	if assignedBy and (state == "off" or state == "ok") then
+		row.status:Set(state == "ok" and "ok" or "assigned", L.ASSIGNED:format(assignedBy, Spells.DisplayName(key)))
+	end
+end
+
+-------------------------------------------------------------------------------
+-- Sequence and Call rows
+-------------------------------------------------------------------------------
+
+local function NewOptionRow(parent, position)
+	local row = CreateFrame("Frame", nil, parent)
+	row:SetSize(WIDTH - 24, ROW_HEIGHT)
+	row:SetPoint("TOPLEFT", 12, OPTIONS_TOP - (position - 1) * ROW_HEIGHT)
+	return row
+end
+
+local function NewSequenceRow(parent)
+	local row = NewOptionRow(parent, 1)
+	row.manage = NewCheckbox(row, 10, -2, function(checked)
+		SetMacroManaged("sequence", checked)
+	end)
+	SetTooltip(row.manage, function()
+		GameTooltip:SetText(L.TIP_MANAGE_TITLE:format(MacroWriter.NAMES.sequence), 1, 1, 1)
+		GameTooltip:AddLine(L.TIP_MANAGE_SEQUENCE, nil, nil, nil, true)
+		GameTooltip:AddLine(L.TIP_MANAGE_OFF, 0.8, 0.8, 0.8, true)
+	end)
+	NewText(row, "GameFontNormal", 40, -9, L.SEQUENCE_LABEL)
+	row.macro = NewMacroButton(row, 150, -2, function()
+		return "sequence"
+	end)
+
+	NewText(row, "GameFontHighlightSmall", 190, -10, L.SEQUENCE_RESET)
+	row.reset = NewDropdown(row, 260, -2, 240, function(root)
+		for _, reset in ipairs(RESETS) do
+			root:CreateRadio(L[reset], function(value)
+				return Loadout.SequenceReset() == value
+			end, function(value)
+				Change(Loadout.SetSequenceReset, value)
+			end, reset)
+		end
+	end)
+
+	row.status = NewStatus(row, function()
+		FixMacro("sequence")
+	end)
+	-- The reset menu fills the usual button position, so this one goes underneath it.
+	row.status.fix:SetPoint("TOPLEFT", COLUMN_FIX - 20, -26)
+	return row
+end
+
+local function NewCallRow(parent)
+	local row = NewOptionRow(parent, 2)
+	NewText(row, "GameFontNormal", 14, -9, L.CALL_LABEL)
+	row.page = NewDropdown(row, 150, -2, 240, function(root)
+		local function IsSelected(page)
+			return Loadout.CallPage() == page
+		end
+		local function Select(page)
+			Change(Loadout.SetCallPage, page)
+		end
+		root:CreateRadio(L.CALL_NONE, IsSelected, Select, 0)
+		for page, spell in ipairs(CallWriter.SPELLS) do
+			if CallWriter.IsKnown(page) then
+				root:CreateRadio(C_Spell.GetSpellName(spell), IsSelected, Select, page)
+			end
+		end
+	end)
+	row.status = NewStatus(row, function()
+		Change(CallWriter.Reapply)
+	end)
+	return row
+end
+
+local function NewFollowRow(parent)
+	local row = NewOptionRow(parent, 3)
+	row.follow = NewCheckbox(row, 10, -2, function(checked)
+		Change(Loadout.SetFollowsGroup, checked and true or false)
+	end)
+	NewText(row, "GameFontNormal", 40, -9, L.FOLLOW_LABEL)
+	SetTooltip(row.follow, function()
+		GameTooltip:SetText(L.FOLLOW_LABEL, 1, 1, 1)
+		GameTooltip:AddLine(L.TIP_FOLLOW, nil, nil, nil, true)
+	end)
+	return row
+end
+
+-- The Call has four slots but one status line, so the most important state wins.
+local CALL_PRIORITY = { "pending", "changed", "notallowed", "unknown", "ok", "nopick" }
+
+local function RefreshCallRow(row)
+	row.page:GenerateMenu()
+
+	local found = {}
+	for _, element in ipairs(Loadout.Order()) do
+		local state = CallWriter.State(element)
+		found[state] = found[state] or L[element]
+	end
+	if found.off then
+		row.status:Set("ok", nil)
+		return
+	end
+	for _, state in ipairs(CALL_PRIORITY) do
+		if found[state] then
+			row.status:Set(state, L["CALL_STATE_" .. state]:format(found[state]),
+				state == "changed" and L.FIX_changed or nil)
+			return
+		end
+	end
+end
+
+-------------------------------------------------------------------------------
+-- Panel
+-------------------------------------------------------------------------------
+
+local function Refresh()
+	for _, row in ipairs(panel.rows) do
+		RefreshElementRow(row)
+	end
+	RefreshMacro("sequence", panel.sequence.manage, panel.sequence.macro, panel.sequence.status,
+		SEQUENCE_ICON)
+	RefreshCallRow(panel.call)
+	panel.follow.follow:SetChecked(Loadout.FollowsGroup())
+
+	local waiting = Apply.WaitingFor()
+	if waiting then
+		panel.footer:SetText(L["WAITING_" .. waiting])
+	elseif Loadout.CallPage() > 0 and C_AddOns.IsAddOnLoaded("ShamanPower") then
+		panel.footer:SetText(L.CALL_SHAMANPOWER)
+	else
+		panel.footer:SetText("")
+	end
+end
+
+-- Changing action bar page sends one event for every slot, so redraw once for all of them.
+local refreshScheduled = false
+
+local function RefreshSoon()
+	if refreshScheduled then
+		return
+	end
+	refreshScheduled = true
+	C_Timer.After(0, function()
+		refreshScheduled = false
+		if panel:IsVisible() then
+			Refresh()
+		end
+	end)
+end
+
+-- A macro slot may have been freed, or a managed macro edited, so check again.
+local function OnMacrosChanged()
+	Apply.RequestSoon()
+end
+
+local function StartWatching()
+	Events.On("UPDATE_MACROS", OnMacrosChanged)
+	Events.On("ACTIONBAR_SLOT_CHANGED", RefreshSoon)
+	Apply.Request()
+end
+
+local function StopWatching()
+	Events.Off("UPDATE_MACROS", OnMacrosChanged)
+	Events.Off("ACTIONBAR_SLOT_CHANGED", RefreshSoon)
+end
+
+function MyMacros.Create(window)
+	panel = CreateFrame("Frame", nil, window)
+	panel:Hide()
+	panel.Refresh = Refresh
+
+	local intro = NewText(panel, "GameFontHighlightSmall", 70, -32, L.INTRO)
+	intro:SetWidth(WIDTH - 90)
+
+	local headerY = ROWS_TOP + HEADER_OFFSET
+	NewText(panel, "GameFontNormalSmall", 12 + COLUMN_TOTEM + 4, headerY, L.HEADER_TOTEM)
+	NewText(panel, "GameFontNormalSmall", 12 + COLUMN_MACRO, headerY, L.HEADER_MACRO)
+	NewText(panel, "GameFontNormalSmall", 12 + COLUMN_SEQUENCE - 16, headerY, L.HEADER_SEQUENCE)
+
+	panel.rows = {}
+	for position = 1, #Totems.ELEMENTS do
+		panel.rows[position] = NewElementRow(panel, position)
+	end
+	panel.sequence = NewSequenceRow(panel)
+	panel.call = NewCallRow(panel)
+	panel.follow = NewFollowRow(panel)
+	panel.footer = NewText(panel, "GameFontNormalSmall", 26, -(MyMacros.HEIGHT - 24), "")
+
+	-- These also run when the whole window is shown or hidden.
+	panel:SetScript("OnShow", StartWatching)
+	panel:SetScript("OnHide", StopWatching)
+	return panel
+end

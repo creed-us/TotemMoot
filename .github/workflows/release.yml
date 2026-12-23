@@ -1,0 +1,28 @@
+name: Release
+
+# Pushing a version tag such as v1.0.0 or v1.0.0-beta1 runs the tests, then packages.
+# CurseForge upload also needs X-Curse-Project-ID in the TOC and the CF_API_KEY secret.
+on:
+    push:
+        tags:
+            - "v*"
+
+jobs:
+    tests:
+        uses: ./.github/workflows/tests.yml
+
+    release:
+        needs: tests
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+
+            - name: Package and release
+              uses: BigWigsMods/packager@v2
+              env:
+                  CF_API_KEY: ${{ secrets.CF_API_KEY }}
+                  GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}

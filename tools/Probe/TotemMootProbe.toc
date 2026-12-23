@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Totem Moot Probe (developer test)
+## Notes: Records how the Forever client treats totems, macros, Call slots and addon messages. Not for release.
+## Author: Creedus
+## Version: 1
+## AllowLoadGameType: forever
+## SavedVariables: TotemMootProbeDB
+## SavedVariablesPerCharacter: TotemMootProbeCharDB
+
+Probe.lua

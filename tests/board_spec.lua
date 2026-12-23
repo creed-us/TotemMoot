@@ -1,0 +1,288 @@
+--- Drives the raid board through its controls.
+
+local lu = require("luaunit")
+local shaman = require("shaman")
+
+TestBoard = {}
+
+local function Open(group, inRaid)
+	local c, ns = shaman.Start(function(c)
+		if group then
+			c.group, c.inGroup, c.inRaid = group, true, inRaid
+			c.me = group[1]
+		end
+	end)
+	SlashCmdList.TOTEMMOOT("")
+	return c, ns, TotemMootFrame.tabs[1].panel
+end
+
+local function SmallGroup()
+	return Open({
+		{ first = "Thrainn", surname = "Mysticae", class = "SHAMAN", rank = 2 },
+		{ first = "Mira", surname = "Vale", class = "SHAMAN" },
+		{ first = "Bran", surname = "Holt", class = "MAGE" },
+	}, false)
+end
+
+local function Click(widget)
+	widget.scripts.OnClick(widget)
+end
+
+local function Choose(client, label)
+	for _, option in ipairs(client.menu.options) do
+		if option.label:find(label, 1, true) then
+			return option.pick()
+		end
+	end
+	error("no menu option " .. label)
+end
+
+function TestBoard:testGroupShowsShamansAndAppliesAChoice()
+	local c, ns, board = SmallGroup()
+	lu.assertTrue(board:IsVisible(), "in a group the board comes first")
+	lu.assertEquals(#board.list.rows, 2)
+	lu.assertEquals(#board.list.headings, 0)
+	lu.assertEquals(board.list.rows[1].label.text_, "Mira")
+
+	local cell = board.list.rows[1].cells[1]
+	lu.assertEquals(cell.label.text_, ns.L.NOT_SET)
+	Click(cell)
+	Choose(c, "Windfury")
+	lu.assertEquals(cell.label.text_, "Windfury")
+	lu.assertStrContains(c.addonMessages[#c.addonMessages], "Mira Vale:a,8512")
+	lu.assertStrContains(board.latest.text_, "Mira, Air: Windfury Totem, by Thrainn")
+
+	Click(cell)
+	Choose(c, ns.L.OWN_CHOICE)
+	lu.assertEquals(cell.label.text_, ns.L.OWN_CHOICE)
+end
+
+function TestBoard:testShiftClickSetsOwnChoiceOnlyWhenTurnedOn()
+	local c, ns, board = SmallGroup()
+	local cell = board.list.rows[1].cells[1]
+	ns.Group.Edit("Mira Vale", "air", "windfury")
+	c.shift = true
+	Click(cell)
+	lu.assertNotNil(c.menu, "off by default, so it opens the menu as usual")
+	lu.assertEquals(cell.label.text_, "Windfury")
+
+	ns.Options.Set("shiftOwnChoice", true)
+	c.menu = nil
+	Click(cell)
+	lu.assertNil(c.menu)
+	lu.assertEquals(ns.Group.Shown().plan:Choice("Mira Vale", "air"), ns.Assignments.OWN_CHOICE)
+	c.shift = false
+	Click(cell)
+	lu.assertNotNil(c.menu)
+
+	c.menu, c.shift = nil, true
+	ns.Group.Edit("Mira Vale", "air", "windfury")
+	c.group[1].rank = 0
+	c:Fire("GROUP_ROSTER_UPDATE")
+	c:RunTimers()
+	Click(cell)
+	lu.assertEquals(cell.label.text_, "Windfury", "not on a slot we can't edit")
+end
+
+function TestBoard:testLockedCellsDoNotOpenAMenu()
+	local c, _, board = Open({
+		{ first = "Thrainn", surname = "Mysticae", class = "SHAMAN" },
+		{ first = "Mira", surname = "Vale", class = "SHAMAN", rank = 2 },
+	}, true)
+	Click(board.list.rows[1].cells[1]) -- Mira's
+	lu.assertNil(c.menu)
+	Click(board.list.rows[2].cells[1]) -- our own
+	lu.assertNotNil(c.menu)
+end
+
+function TestBoard:testClashesAreMarkedAndExplained()
+	local c, ns, board = SmallGroup()
+	ns.Group.Edit("Mira Vale", "earth", "strength")
+	ns.Group.Edit("Thrainn Mysticae", "earth", "strength")
+	lu.assertEquals(board.status.text_, ns.L.CLASHES:format(2))
+	local cell = board.list.rows[1].cells[2]
+	lu.assertTrue(cell.warning.shown)
+
+	local lines = {}
+	GameTooltip.AddLine = function(_, text) lines[#lines + 1] = text end
+	cell.scripts.OnEnter(cell)
+	lu.assertStrContains(table.concat(lines, "\n"), "Already covered by Thrainn. Choose another.")
+	lu.assertStrContains(table.concat(lines, "\n"), "Changed by Thrainn at")
+	lu.assertNotNil(c)
+end
+
+function TestBoard:testWindfuryAndFlametongueWarningNamesTheOther()
+	local _, ns, board = SmallGroup()
+	ns.Group.Edit("Mira Vale", "air", "windfury")
+	ns.Group.Edit("Thrainn Mysticae", "fire", "flametongue")
+	local lines = {}
+	GameTooltip.AddLine = function(_, text) lines[#lines + 1] = text end
+	local cell = board.list.rows[2].cells[4]
+	cell.scripts.OnEnter(cell)
+	lu.assertItemsEquals({ lines[2] }, { "Overwrites Mira's Windfury. Use only one." })
+end
+
+function TestBoard:testRolesAreShownAndFollowChanges()
+	local c, _, board = SmallGroup()
+	local row = board.list.rows[1]
+	lu.assertFalse(row.role.shown, "no role assigned")
+
+	c.group[2].role = "HEALER"
+	c:Fire("PLAYER_ROLES_ASSIGNED")
+	c:RunTimers()
+	lu.assertTrue(row.role.shown)
+	lu.assertEquals(row.role.atlas, "icon-HEALER")
+	c.group[2].role = "TANK"
+	c:Fire("PLAYER_ROLES_ASSIGNED")
+	c:RunTimers()
+	lu.assertEquals(row.role.atlas, "icon-TANK", "a shaman may tank")
+	c.group[2].role = "HEALER"
+	c:Fire("PLAYER_ROLES_ASSIGNED")
+	c:RunTimers()
+
+	local lines = {}
+	GameTooltip.SetText = function(_, text) lines[#lines + 1] = text end
+	GameTooltip.AddLine = GameTooltip.SetText
+	row.nameArea.scripts.OnEnter(row.nameArea)
+	lu.assertEquals(lines, { "Mira Vale", "Healer" })
+end
+
+function TestBoard:testTheExampleIsAFourGroupRaidWithoutShamanTanks()
+	local _, ns = Open()
+	SlashCmdList.TOTEMMOOT("test")
+	local seen = {}
+	for _, row in ipairs(TotemMootFrame.tabs[1].panel.list.rows) do
+		lu.assertTrue(row.role.shown)
+		seen[row.role.atlas] = true
+	end
+	lu.assertEquals(seen, { ["icon-HEALER"] = true, ["icon-DAMAGER"] = true })
+	lu.assertEquals(#TotemMootFrame.tabs[1].panel.list.headings, 4)
+
+	local group, kinds = ns.Group.Shown(), {}
+	for _, row in pairs((ns.Conflicts.Find(group.roster.shamans, group.plan, group.known))) do
+		for _, problem in pairs(row) do
+			kinds[problem.kind] = true
+		end
+	end
+	lu.assertEquals(kinds, { duplicate = true, exclusive = true, unknown = true }, "one of each mistake")
+end
+
+function TestBoard:testTotemMenusAreGroupedByEffect()
+	local c, ns, board = SmallGroup()
+	Click(board.list.rows[1].cells[1])
+	lu.assertEquals(c.menu.titles, { "Mira: Air", "Raid", "Group", "Damage & Utility" })
+	Click(TotemMootFrame.tabs[2].button)
+	local macros = TotemMootFrame.tabs[2].panel
+	lu.assertEquals(macros.rows[1].dropdown.titles, { "Raid", "Group" }, "no heading without totems under it")
+
+	board.options.options[1].pick()
+	lu.assertFalse(ns.Settings.account.options.groupByEffect)
+	lu.assertFalse(TotemMootDB.options.groupByEffect, "remembered")
+	Click(board.list.rows[1].cells[1])
+	lu.assertEquals(c.menu.titles, { "Mira: Air" })
+	lu.assertEquals(#c.menu.options, 8, "grouping never loses a totem")
+end
+
+function TestBoard:testEveryTotemHasAnEffectHeading()
+	local _, ns = Open()
+	local expected = { searing = true, magma = true, stoneclaw = true, earthbind = true, sentry = true }
+	for key, totem in pairs(ns.Totems.byKey) do
+		local effect = ns.Totems.Effect(totem)
+		lu.assertNotEquals(ns.L["EFFECT_" .. effect], "EFFECT_" .. effect)
+		lu.assertEquals(effect == "other", expected[key] or false, key)
+	end
+end
+
+function TestBoard:testUnlearnedTotemsCanBeHidden()
+	local c, ns, board = SmallGroup()
+	ns.Group.Shown().known["Mira Vale"] = { windfury = true }
+	ns.Group.Edit("Mira Vale", "air", "sentry")
+	Click(board.list.rows[1].cells[1])
+	lu.assertEquals(#c.menu.options, 8)
+	board.options.options[2].pick()
+	Click(board.list.rows[1].cells[1])
+	lu.assertEquals(#c.menu.options, 4, "not set, own choice, Windfury, and the one already assigned")
+end
+
+function TestBoard:testEveryOptionHasText()
+	local _, ns = Open()
+	for option in pairs(ns.Settings.account.options) do
+		lu.assertNotEquals(ns.L["OPTION_" .. option], "OPTION_" .. option)
+	end
+end
+
+function TestBoard:testSharedFirstNamesAreShownInFull()
+	local _, ns = SmallGroup()
+	local roster = { members = { ["Mira Vale"] = {}, ["Mira Stone"] = {}, ["Bran Holt"] = {} } }
+	lu.assertEquals(ns.Roster.ShortName(roster, "Mira Vale"), "Mira Vale")
+	lu.assertEquals(ns.Roster.ShortName(roster, "Bran Holt"), "Bran")
+	lu.assertEquals(ns.Roster.ShortName(roster, "Gone Away"), "Gone")
+end
+
+function TestBoard:testExampleRaidIsNeverSentSavedOrUsed()
+	local c, ns = Open()
+	ns.MacroWriter.OptIn("air")
+	SlashCmdList.TOTEMMOOT("test")
+	local board = TotemMootFrame.tabs[1].panel
+	lu.assertTrue(board:IsVisible())
+	lu.assertEquals(#board.list.rows, 6)
+	lu.assertEquals(#board.list.headings, 4)
+	lu.assertFalse(board.list.headings[1].bar.shown, "only between groups")
+	lu.assertTrue(board.list.headings[2].bar.shown)
+	lu.assertEquals(board.status.text_, ns.L.BOARD_PREVIEW)
+
+	lu.assertTrue(ns.Group.Edit("Thrainn Mysticae", "air", "windfury"))
+	ns.Apply.Request()
+	c:RunTimers()
+	lu.assertEquals(c.addonMessages, {})
+	lu.assertEquals(c.writes, 0)
+	lu.assertEquals(TotemMootCharDB.group.rows, {})
+
+	Click(board.preview)
+	lu.assertFalse(ns.Group.IsPreview())
+	lu.assertEquals(board.empty.text_, ns.L.BOARD_SOLO)
+	lu.assertFalse(board.list.rows[1].shown)
+end
+
+function TestBoard:testJoiningAGroupEndsTheExample()
+	local c, ns = Open()
+	SlashCmdList.TOTEMMOOT("test")
+	local board = TotemMootFrame.tabs[1].panel
+	c.group = { c.me, { first = "Mira", surname = "Vale", class = "SHAMAN", rank = 2 } }
+	c.me.class, c.inGroup = "SHAMAN", true
+	c:Fire("GROUP_ROSTER_UPDATE")
+	c:RunTimers()
+	lu.assertFalse(ns.Group.IsPreview())
+	lu.assertEquals(board.list.rows[1].label.text_, "Mira")
+end
+
+function TestBoard:testMyMacrosSaysWhoAssignedATotem()
+	local c, ns = SmallGroup()
+	ns.Group.Edit("Thrainn Mysticae", "earth", "strength")
+	Click(TotemMootFrame.tabs[2].button)
+	local macros = TotemMootFrame.tabs[2].panel
+	lu.assertTrue(macros:IsVisible())
+	lu.assertFalse(TotemMootFrame.tabs[1].panel:IsVisible())
+	lu.assertStrContains(macros.rows[2].status.text.text_, "Thrainn Mysticae assigned Strength of Earth Totem")
+
+	macros.follow.follow.checked = false
+	Click(macros.follow.follow)
+	lu.assertEquals(macros.rows[2].status.text.text_, "")
+	lu.assertEquals(c.writes, 0)
+end
+
+--- Every message the board can show needs words; a missing one would show its key.
+function TestBoard:testEveryBoardMessageHasText()
+	local _, ns = Open()
+	for _, key in ipairs({ "PROBLEM_duplicate", "PROBLEM_exclusive", "PROBLEM_unknown",
+		"SHARING_blocked", "SHARING_failed" }) do
+		lu.assertNotEquals(ns.L[key], key)
+	end
+	for _, file in ipairs({ "UI/Board.lua", "UI/MyMacros.lua", "UI/Window.lua", "Sync/Group.lua", "Core/Addon.lua" }) do
+		local handle = assert(io.open(file))
+		for key in handle:read("*a"):gmatch("L%.([%w_]+)") do
+			lu.assertNotEquals(ns.L[key], key, file)
+		end
+		handle:close()
+	end
+end

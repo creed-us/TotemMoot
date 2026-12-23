@@ -1,0 +1,42 @@
+## Interface: 16001
+## Title: Totem Moot
+## Notes: Agree on who drops which totem, spot clashes, and sync the result to your macros and Call spells.
+## Author: Creedus
+## Version: @project-version@
+## IconTexture: Interface\AddOns\TotemMoot\Media\Logo.tga
+## Category: Shaman
+## AllowLoadGameType: forever
+## SavedVariables: TotemMootDB
+## SavedVariablesPerCharacter: TotemMootCharDB
+## AddonCompartmentFunc: TotemMoot_OnAddonCompartmentClick
+
+Locales\enUS.lua
+Core\Events.lua
+Core\Settings.lua
+Core\Options.lua
+Data\Totems.lua
+Data\Encounters.lua
+Core\Spells.lua
+Core\Roster.lua
+Model\Loadout.lua
+Model\Assignments.lua
+Model\Conflicts.lua
+Model\Coverage.lua
+Model\Suggest.lua
+Sync\Codec.lua
+Sync\Transport.lua
+Sync\Group.lua
+Sync\Preview.lua
+Output\MacroText.lua
+Output\MacroWriter.lua
+Output\CallWriter.lua
+Output\Apply.lua
+UI\Widgets.lua
+UI\Encounters.lua
+UI\FillGaps.lua
+UI\BulkEdit.lua
+UI\Board.lua
+UI\MyMacros.lua
+UI\Window.lua
+UI\MinimapButton.lua
+Core\Addon.lua

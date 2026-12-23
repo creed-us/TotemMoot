@@ -1,0 +1,188 @@
+local _, ns = ...
+
+--- User-facing text. A missing key returns its own name, so a typo shows up on screen
+-- instead of raising an error.
+ns.L = setmetatable({
+	-- Chat
+	STATUS_VERSION = "Version %s",
+	STATUS_GROUP_SOLO = "Not in a group.",
+	STATUS_GROUP_SMALL = "In a group.",
+	STATUS_GROUP_RAID = "In a raid.",
+	STATUS_ROLE_SHAMAN = "Shaman: type /moot to choose what may be managed on this character.",
+	STATUS_ROLE_OTHER = "Not a shaman: you can use the raid board, and nothing on this character is changed.",
+	COMMAND_HELP = "Commands: /moot opens the window, /moot test shows an example raid, /moot status shows status, /moot help shows this list.",
+	COMMAND_UNKNOWN = "Unknown command \"%s\".",
+
+	-- Elements
+	earth = "Earth",
+	fire = "Fire",
+	water = "Water",
+	air = "Air",
+
+	-- Group changes
+	NOTICE = "%s changed your totems. %s.",
+	NOTICE_CHANGE = "%s: %s",
+	OWN_CHOICE = "Own choice",
+	NOT_SET = "Not set",
+
+	-- Window
+	WINDOW_TITLE = "Totem Moot",
+	TAB_BOARD = "Raid Board",
+	TAB_MACROS = "My Macros",
+
+	-- Totem menus
+	EFFECT_raid = "Raid",
+	EFFECT_group = "Group",
+	EFFECT_other = "Damage & Utility",
+
+	-- Options: the raid board's gear menu, and our page in the game's options
+	OPTIONS = "Options",
+	OPTION_groupByEffect = "Group totems by effect",
+	OPTION_hideUnlearned = "Hide totems the shaman hasn't learned",
+	OPTION_totemsByGroup = "Show group-only recommendations beside each group",
+	OPTION_shiftOwnChoice = "Shift-click a slot for Own choice",
+	OPTION_announceChanges = "Tell me in chat when my totems change",
+	OPTION_minimapButton = "Show minimap button",
+	OPTIONS_WINDOW = "Totems and macros",
+	OPTIONS_WINDOW_BUTTON = "Open Totem Moot",
+	TIP_MINIMAP = "Click to open. Drag to move.",
+
+	-- Raid board
+	BOARD_INTRO = "Click a totem to change it. The leader and assistants can change everyone's. Each shaman can change their own.",
+	BOARD_SOLO = "You're not in a group. Join one to plan totems together, or look at an example.",
+	BOARD_NO_SHAMANS = "There are no shamans in this group.",
+	BOARD_PREVIEW = "This is an example raid. Nothing here is shared, saved or used for your macros.",
+	PREVIEW_OPEN = "Show example",
+	PREVIEW_CLOSE = "Close example",
+	GROUP = "Group %d",
+	GROUP_NO_SHAMAN = "No shaman",
+	RANK_LEADER = "Leader",
+	RANK_ASSISTANT = "Assistant",
+	NOTE_NO_ADDON = "No addon",
+	NOTE_OFFLINE = "Offline",
+	MENU_TITLE = "%s: %s",
+	MENU_UNKNOWN = "%s |cff999999(not learned)|r",
+	TOTEM_NAME_ENDING = " Totem$", -- removed from names on the board to save space
+	CREDIT = "%s at %s",
+	LATEST = "Last change: %s, %s: %s, by %s",
+	CLASHES_ONE = "1 warning",
+	CLASHES = "%d warnings",
+	-- Encounters, above the raid board
+	ENCOUNTER_PICK = "Choose an encounter",
+	ENCOUNTER_CLEAR = "None",
+	ENCOUNTER_HERE = "%s |cff999999(current zone)|r",
+	ENCOUNTER_NO_MATCH = "No matches",
+	OR = " or ",
+	COUNTER_removes = "Removes %s",
+	COUNTER_reduces = "Reduces %s",
+	COUNTER_avoid = "Avoid: removes %s automatically",
+	COUNTER_always = "Good on any encounter",
+	COVERAGE_missing = "Not assigned",
+	COVERAGE_partial = "Missing in group %s",
+	COVERAGE_group = "Not assigned in group %d",
+	TIP_ASSIGN = "Click to assign.",
+	TIP_REMOVE = "Click to remove.",
+	ASSIGN_TITLE = "Assign %s",
+	ASSIGN_REMOVE = "Remove %s",
+	ASSIGN_IN_GROUP = "%s, group %d",
+	ASSIGN_REPLACES = "%s |cff999999(replaces %s)|r",
+	ASSIGN_NOBODY = "No shaman you can assign has it",
+	FILL_BUTTON = "Fill gaps",
+	FILL_TIP = "Suggests changes for this encounter. You can check them first.",
+	FILL_TIP_PICK = "Choose an encounter first.",
+	FILL_TITLE = "Suggested changes for %s",
+	FILL_REMOVE = "%s |cff999999(remove)|r",
+	FILL_COMPLETE = "Everything is covered.",
+	FILL_NOTHING = "Nothing you can change would help.",
+	FILL_UNMET = "Not enough shamans for:",
+	FILL_IN_GROUPS = "%s, group %s",
+	POPUP_ACCEPT = "Accept",
+	POPUP_CANCEL = "Cancel",
+	UNSET_ALL = "Unset all",
+	UNSET_ALL_TIP = "Sets every slot you can change to Not set.",
+	UNSET_ALL_CONFIRM = "Slots to clear: %d. This can't be undone.",
+	FILL_OWN = "Fill own choice",
+	FILL_OWN_TIP = "Sets every Not set slot to Own choice.",
+	CLEAR_OWN = "Clear own choice",
+	CLEAR_OWN_TIP = "Sets every Own choice slot to Not set.",
+
+	SHARING_blocked = "The game is blocking addon messages for now. Changes will be shared when it stops.",
+	SHARING_failed = "The game refused to send your last change, so others may not see it.",
+	TIP_CELL = "%s, %s",
+	TIP_OWN_CHOICE = "The shaman decides. Fill gaps leaves this alone.",
+	TIP_NOT_SET = "Nobody has decided yet.",
+	TIP_CHANGED_BY = "Changed by %s",
+	TIP_CLICK = "Click to change.",
+	TIP_SHIFT_CLICK = "Shift-click for Own choice.",
+	TIP_LOCKED = "Only the leader, assistants and this shaman can change it.",
+	PROBLEM_duplicate = "Already covered by %s. Choose another.",
+	PROBLEM_exclusive = "Overwrites %s's %s. Use only one.",
+	PROBLEM_avoid = "Bad on %s. Choose another.",
+	PROBLEM_unknown = "Not learned. Choose another.",
+
+	-- My Macros
+	ASSIGNED = "%s assigned %s.",
+	FOLLOW_LABEL = "Follow group assignments",
+	TIP_FOLLOW = "In a group, the totems given to you on the raid board are used for the macros and Call you ticked here. Where nothing is assigned, your own choice is used. Untick to always use your own.",
+	INTRO = "Choose your totems, then tick only what you want Totem Moot to manage. It never touches your other macros or Calls.",
+	HEADER_TOTEM = "Totem Preference",
+	HEADER_MACRO = "Own macro",
+	HEADER_SEQUENCE = "In sequence",
+	NO_PREFERENCE = "No preference",
+	SEQUENCE_LABEL = "Sequence macro",
+	SEQUENCE_RESET = "Starts over",
+	CALL_LABEL = "Call spell",
+	CALL_NONE = "Leave my Calls alone",
+
+	["combat/15"] = "After combat or 15 seconds",
+	["combat"] = "After combat",
+	["15"] = "After 15 seconds",
+	["target/combat/15"] = "New target, combat or 15 seconds",
+
+	-- Tooltips
+	TIP_ORDER_USE = "The order is used by the sequence macro. A Call drops all four totems at once, so order makes no difference there.",
+	TIP_MOVE_UP = "Move up",
+	TIP_MOVE_DOWN = "Move down",
+	TIP_MANAGE_TITLE = "Manage \"%s\"",
+	TIP_MANAGE_ELEMENT = "Makes a macro that casts your %s totem and keeps it up to date.",
+	TIP_MANAGE_SEQUENCE = "Makes a macro that casts your totems one after another, in your order.",
+	TIP_MANAGE_OFF = "Turning this off leaves the macro as it is and stops updating it.",
+	TIP_IN_SEQUENCE = "Include %s in the sequence macro",
+	TIP_PICKUP = "Drag this to your action bar.",
+	TIP_PICKUP_COMBAT = "You can't move macros in combat.",
+
+	-- Status lines
+	STATE_nopick = "No totem chosen, so nothing is changed.",
+	STATE_unknown = "You haven't learned this totem, so nothing is changed.",
+	STATE_toolong = "These names are too long for one macro. Leave a totem out of the sequence.",
+	STATE_ok = "Up to date",
+	STATE_create = "Will be created",
+	STATE_update = "Will be updated",
+	STATE_missing = "Deleted or renamed",
+	STATE_edited = "You edited this macro, so it's left alone.",
+	STATE_nametaken = "You already have a macro with this name, so it's left alone.",
+	STATE_full = "No free character macro slot.",
+	SEQUENCE_COOLDOWN = "Up to date. %s has a cooldown and can hold up the sequence.",
+
+	CALL_STATE_nopick = "No totems chosen, so nothing is changed.",
+	CALL_STATE_pending = "Will be updated",
+	CALL_STATE_ok = "Up to date",
+	CALL_STATE_changed = "You changed %s in this Call, so it's left alone.",
+	CALL_STATE_unknown = "You haven't learned your %s totem, so that slot is left alone.",
+	CALL_STATE_notallowed = "The game doesn't allow your %s totem in a Call.",
+	CALL_SHAMANPOWER = "ShamanPower can also change your Calls. Use only one of them for this.",
+
+	FIX_missing = "Recreate",
+	FIX_edited = "Replace",
+	FIX_nametaken = "Replace",
+	FIX_changed = "Reapply",
+
+	WAITING_combat = "Waiting for combat to end.",
+	WAITING_macrowindow = "Waiting for you to save or close your macro.",
+
+	REPLACE_CONFIRM = "Replace your macro \"%s\"?\n\nIts current text will be lost:\n\n%s",
+}, {
+	__index = function(_, key)
+		return key
+	end,
+})

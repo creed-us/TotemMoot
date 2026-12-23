@@ -1,0 +1,25 @@
+name: Tests
+
+on:
+    push:
+        branches:
+            - "**"
+    pull_request:
+    workflow_call:
+
+jobs:
+    unit:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+
+            # 5.1 matches the Lua version in the WoW client.
+            - uses: leafo/gh-actions-lua@v10
+              with:
+                  luaVersion: "5.1"
+
+            - name: Syntax-check every Lua file
+              run: find . -name '*.lua' -not -path './.lua/*' -print0 | xargs -0 -n1 luac -p
+
+            - name: Run unit tests
+              run: lua tests/run_tests.lua

@@ -1,0 +1,13 @@
+package-as: TotemMoot
+
+manual-changelog:
+    filename: CHANGELOG.md
+    markup-type: markdown
+
+ignore:
+    - docs
+    - tests
+    - tools
+    - README.md
+    - CHANGELOG.md
+    - LICENSE
