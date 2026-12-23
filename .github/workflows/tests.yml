@@ -19,7 +19,7 @@ jobs:
                   luaVersion: "5.1"
 
             - name: Syntax-check every Lua file
-              run: find . -name '*.lua' -not -path './.lua/*' -print0 | xargs -0 -n1 luac -p
+              run: find . -type f -name '*.lua' -not -path './.lua/*' -print0 | xargs -0 -n1 luac -p
 
             - name: Run unit tests
               run: lua tests/run_tests.lua
