@@ -62,6 +62,12 @@ function TestEncounters:testDataIsSound()
 				lu.assertTrue(#spells > 0)
 			end
 			lu.assertEquals(#ns.Encounters.Counters(encounter), listed, "every counter is shown")
+			for _, entry in ipairs(encounter.situational or {}) do
+				lu.assertNotNil(ns.Totems.byKey[entry.key], entry.key)
+				lu.assertNotEquals(ns.L["SITUATIONAL_" .. entry.key], "SITUATIONAL_" .. entry.key)
+				lu.assertNil((encounter.counters or {})[entry.key], "not recommended as well")
+				lu.assertTrue((entry.slows ~= nil) ~= (entry.spells ~= nil), "one of the two")
+			end
 		end
 	end
 	lu.assertEquals(total, 23)
@@ -89,6 +95,7 @@ function TestEncounters:testSearchByBossZoneNicknameAndTotem()
 	lu.assertEquals(Search(ns, "hyjal tremor"), { "Kathris the Haunted", "The Wild King" })
 	lu.assertEquals(Search(ns, "broodweaver"), { "Khalith and Broodweaver Arrax" })
 	lu.assertEquals(Search(ns, "dreadspinner"), { "Khalith and Broodweaver Arrax" })
+	lu.assertEquals(Search(ns, "grounding"), { "The Wild King", "Sonya Darkhallow" }, "situational totems too")
 	lu.assertEquals(Search(ns, "zzz"), {})
 	lu.assertEquals(Search(ns, "%"), {}, "not a pattern")
 end
@@ -282,6 +289,58 @@ function TestEncounters:testAlwaysGoodTotemsComeFirst()
 		Shown(strip),
 		{ "windfury", "graceofair", "strength", "manaspring", "tremor", "poisoncleansing", "natureresist" }
 	)
+end
+
+function TestEncounters:testTheBarHasRoomForEveryEncounter()
+	local _, ns, strip = Raid()
+	for id, encounter in pairs(ns.Encounters.byId) do
+		Pick(ns, id)
+		local right = 0
+		for _, chip in ipairs(strip.chips) do
+			if chip.shown then
+				lu.assertTrue(chip.point[2] >= right, encounter.name .. ": totems overlap")
+				right = chip.point[2] + chip.width
+			end
+		end
+		if strip.info.shown then
+			lu.assertTrue(strip.info.point[2] >= right, encounter.name .. ": the icon overlaps a totem")
+			right = strip.info.point[2] + strip.info.width
+		end
+		lu.assertTrue(right <= strip.width, encounter.name .. ": too wide")
+	end
+end
+
+--- Totems with a cooldown are explained behind an icon. The board doesn't ask for them.
+function TestEncounters:testSituationalTotemsAreOnlyExplained()
+	local _, ns, strip = Raid()
+	local lines
+	GameTooltip.SetText = function(_, text)
+		lines = { text }
+	end
+	GameTooltip.AddLine = function(_, text)
+		lines[#lines + 1] = text
+	end
+	lu.assertFalse(strip.info.shown, "no encounter")
+	Pick(ns, 3490) -- Sonya Darkhallow
+	lu.assertTrue(strip.info.shown)
+	lu.assertEquals(Shown(strip), { "windfury", "graceofair", "strength", "manaspring" })
+	strip.info.scripts.OnEnter(strip.info)
+	lu.assertEquals(#lines, 3)
+	lu.assertEquals(lines[1], ns.L.SITUATIONAL_TITLE)
+	lu.assertEquals(lines[2], ns.Widgets.TotemLabel("grounding"))
+	lu.assertStrMatches(lines[3], "Absorbs [^%%]+%. Drop it in the tank's party just before the cast%.")
+
+	Pick(ns, 3347) -- Council of Thorns
+	strip.info.scripts.OnEnter(strip.info)
+	lu.assertEquals(lines[3], "Slows the Treants.")
+	Pick(ns, 3484) -- Amethrax
+	lu.assertFalse(strip.info.shown)
+
+	Pick(ns, 3490)
+	Click(TotemMootFrame.tabs[1].panel.fill)
+	for _, change in ipairs(TotemMootFrame.tabs[1].panel.fill.popup.changes) do
+		lu.assertNotEquals(change.to, "grounding")
+	end
 end
 
 function TestEncounters:testGroupOnlyTotemsCanGoBesideEachGroup()

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Reviewed the recommended totems for every boss against boss guides, combat logs and the game's data:
+  - Time-Lost Battalion: removed Poison Cleansing and Fire Resistance.
+  - Council of Thorns: removed Nature Resistance and Fire Resistance.
+  - The Restoration of Ala'ro: removed Nature Resistance.
+  - Elder Tangleclaw: removed Nature Resistance and Fire Resistance.
+- New information icon beside the recommended totems on The Wild King, Sonya Darkhallow, Council of Thorns, and Khalith and Broodweaver Arrax. Point at it to see when Grounding or Earthbind Totem helps. These totems run out quickly and have a cooldown, so they never count as missing and Fill Gaps doesn't suggest them.
+- Corrected the spells named in the tooltips for Bandalar, Gharalis and Tracker Stillwind.
+
 ## 1.0.0-rc3
 
 - Shamans can lock an element on My Macros. Their macros then always use their totem preference for it, and nobody else can change that slot. The Moot Board shows the locked totem with a lock, which takes the place of the warning sign. Fill Gaps, Undo and everything else that assigns totems leave locked slots alone.

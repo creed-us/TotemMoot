@@ -2,12 +2,18 @@ local _, ns = ...
 
 --- Raid encounters and the totems recommended for each.
 --
--- `counters[totem]` lists the boss's spells that the totem removes or reduces. They were taken
--- from the dispel type, school and mechanic in Forever's spell data on 2026-12-22. An encounter
--- without `counters` has no spell a totem can counter; most of its damage is Physical, Shadow
--- or Arcane.
+-- `counters[totem]` lists the boss's spells that the totem removes or reduces. The totems were
+-- chosen from boss guides and combat logs, and their spells checked against the dispel type,
+-- school and mechanic in Forever's spell data, on 2026-12-24. An encounter without `counters` has
+-- no totem that is worth assigning for it.
 --
--- Fields:
+-- `situational` lists totems with a cooldown that help if they are dropped at the right time. They
+-- can't be kept up, so they are only explained to the player. They don't count as missing, and
+-- Fill Gaps doesn't assign them. Each entry has a `key` and one of these:
+--   spells  the boss's spells that the totem absorbs
+--   slows   who the totem slows, as English text
+--
+-- Other fields:
 --   avoid  same format as `counters`, for totems that make the encounter harder. These come from
 --          players' experience, not from spell data
 --   id     the game's encounter ID
@@ -28,7 +34,7 @@ Encounters.ZONES = {
 				id = 3337,
 				name = "Bandalar, Summit Guardian",
 				counters = {
-					natureresist = { 1250387, 1250494 }, -- Heaven's Wrath, Wild Slash
+					natureresist = { 1330887, 1250387, 1250494 }, -- Thorns Aura, Heaven's Wrath, Wild Slash
 				},
 			},
 			{
@@ -44,10 +50,6 @@ Encounters.ZONES = {
 			{
 				id = 3339,
 				name = "Time-Lost Battalion",
-				counters = {
-					poisoncleansing = { 1294208 }, -- Slow Poison
-					fireresist = { 1290729, 1290793 }, -- Fel Kindling, Chaos Brand
-				},
 			},
 			{
 				id = 3340,
@@ -68,7 +70,7 @@ Encounters.ZONES = {
 				id = 3345,
 				name = "Gharalis the Abyssal",
 				counters = {
-					natureresist = { 1263738, 1298627 }, -- Rotting Spit, Reeking Miasma
+					natureresist = { 1298627 }, -- Reeking Miasma
 				},
 			},
 			{
@@ -90,14 +92,13 @@ Encounters.ZONES = {
 				counters = {
 					poisoncleansing = { 1288559 }, -- Bloom
 					diseasecleansing = { 1288560 }, -- Wither
-					natureresist = { 1307882, 1288559 }, -- Debilitate, Bloom
 				},
 			},
 			{
 				id = 3343,
 				name = "Tracker Stillwind",
 				counters = {
-					frostresist = { 1289375, 1294353 }, -- Biting Chill, Freezing Trap
+					frostresist = { 1294273, 1294353 }, -- Chilling Blade, Freezing Trap
 					fireresist = { 1294269 }, -- Burning Blade
 				},
 			},
@@ -106,9 +107,8 @@ Encounters.ZONES = {
 				name = "Council of Thorns",
 				counters = {
 					poisoncleansing = { 1289133 }, -- Mass Insect Swarm
-					natureresist = { 1289130, 1289133 }, -- Hurricane, Mass Insect Swarm
-					fireresist = { 1280669 }, -- Sunfire
 				},
+				situational = { { key = "earthbind", slows = "the Treants" } },
 			},
 			{
 				id = 3348,
@@ -124,6 +124,9 @@ Encounters.ZONES = {
 					tremor = { 1269585 }, -- Dreadful Screech
 					poisoncleansing = { 1269624 }, -- Malignancy
 					natureresist = { 1269045, 1269904 }, -- Dreamfall, Chain Lightning
+				},
+				situational = {
+					{ key = "grounding", spells = { 1269904, 1270178 } }, -- Chain Lightning, Cosmic Wrath
 				},
 			},
 		},
@@ -142,10 +145,6 @@ Encounters.ZONES = {
 			{
 				id = 3486,
 				name = "Elder Tangleclaw",
-				counters = {
-					natureresist = { 1302131, 1301177 }, -- Chain Lightning, Crushing Waters
-					fireresist = { 1298920 }, -- Flame Nova
-				},
 			},
 			{
 				id = 3489,
@@ -155,6 +154,7 @@ Encounters.ZONES = {
 					poisoncleansing = { 1292328 }, -- Ruinous Blight
 					natureresist = { 1292328 }, -- Ruinous Blight
 				},
+				situational = { { key = "earthbind", slows = "Khalith" } },
 			},
 			{
 				id = 3483,
@@ -180,6 +180,7 @@ Encounters.ZONES = {
 			{
 				id = 3490,
 				name = "Sonya Darkhallow",
+				situational = { { key = "grounding", spells = { 1292387 } } }, -- Shadow Strike
 			},
 			{
 				id = 3488,
@@ -290,8 +291,8 @@ end
 
 --- Returns the encounters that match every word of `text`, grouped by zone, as an array of {
 -- zone, encounters }. The search covers encounter names, zone names and the names of
--- recommended totems. `totemName(key)` must return a totem's name. The zone with instance ID
--- `here` is listed first.
+-- recommended and situational totems. `totemName(key)` must return a totem's name. The zone with
+-- instance ID `here` is listed first.
 function Encounters.Search(text, totemName, here)
 	local results = {}
 	for _, zone in ipairs(Encounters.ZonesFrom(here)) do
@@ -300,6 +301,9 @@ function Encounters.Search(text, totemName, here)
 			local parts = { encounter.name, encounter.also or "", zone.name, zone.also or "" }
 			for _, key in ipairs(Encounters.Counters(encounter)) do
 				parts[#parts + 1] = totemName(key)
+			end
+			for _, entry in ipairs(encounter.situational or {}) do
+				parts[#parts + 1] = totemName(entry.key)
 			end
 			local haystack = table.concat(parts, " "):lower()
 			local isMatch = true

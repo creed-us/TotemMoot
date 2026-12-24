@@ -4,6 +4,9 @@ local _, ns = ...
 -- which of its recommended totems are assigned. Clicking a totem assigns it. Without an encounter,
 -- the bar shows the basic totems.
 --
+-- On some encounters an information icon follows the recommended totems. Its tooltip explains the
+-- totems that only help if they are dropped at the right time.
+--
 -- The selection changes only when the player picks an encounter, or kills the selected boss with that
 -- option on. Entering a zone doesn't change it. The addon can't recognize a boss that is targeted or
 -- under the mouse, because the game hides the identity of creatures in raids.
@@ -24,6 +27,7 @@ local PICKER_WIDTH, STRIP_HEIGHT = 216, 26
 local ARROW_WIDTH, ARROW_GAP = 26, 4 -- the buttons on either side of the encounter's name
 local CHIPS_LEFT = 2 * (ARROW_WIDTH + ARROW_GAP) + PICKER_WIDTH + 10
 local CHIP_WIDTH, CHIP_GAP, SECTION_GAP = 44, 4, 18
+local INFO_SIZE, INFO_GAP = 20, 10 -- the icon after the last recommended totem
 local SHARED_GAP = 2 -- between totems of the same element in a group's heading
 local LIST_WIDTH, LIST_HEIGHT, LINE_HEIGHT = 300, 330, 20
 
@@ -167,19 +171,24 @@ local function OpenAssignMenu(chip)
 	end)
 end
 
+--- Returns the names of spells as text, such as "Bloom, Wither".
+local function SpellNames(ids)
+	local names = {}
+	for index, id in ipairs(ids) do
+		names[index] = C_Spell.GetSpellName(id) or "?"
+	end
+	return table.concat(names, ", ")
+end
+
 --- Returns the reason for a recommendation, such as "Removes Bloom".
 local function Reason(advice)
 	if not advice.spells then
 		return L.COUNTER_always
 	end
-	local spells = {}
-	for index, id in ipairs(advice.spells) do
-		spells[index] = C_Spell.GetSpellName(id) or "?"
-	end
 	local text = advice.avoid and L.COUNTER_avoid
 		or Encounters.IsPerGroup(advice) and L.COUNTER_removes
 		or L.COUNTER_reduces
-	return text:format(table.concat(spells, ", "))
+	return text:format(SpellNames(advice.spells))
 end
 
 --- Returns the background color of a chip. Only problems have a color. A missing basic totem is red. A
@@ -364,6 +373,28 @@ local function RefreshChips(encounter)
 		end
 	end
 	HideChipsAfter(strip, count)
+	strip.info:SetPoint("LEFT", x - CHIP_GAP + INFO_GAP, 0)
+	strip.info.totems = encounter and encounter.situational
+	strip.info:SetShown(strip.info.totems ~= nil)
+end
+
+--- Fills the tooltip of the information icon.
+local function BuildInfoTooltip(info)
+	GameTooltip:SetText(L.SITUATIONAL_TITLE, 1, 1, 1)
+	for _, entry in ipairs(info.totems) do
+		local what = entry.slows or SpellNames(entry.spells)
+		GameTooltip:AddLine(Widgets.TotemLabel(entry.key), 1, 0.82, 0)
+		GameTooltip:AddLine(L["SITUATIONAL_" .. entry.key]:format(what), 1, 1, 1, true)
+	end
+end
+
+local function NewInfoIcon()
+	local info = CreateFrame("Button", nil, strip)
+	info:SetSize(INFO_SIZE, INFO_SIZE)
+	info:SetNormalTexture("Interface\\FriendsFrame\\InformationIcon")
+	info:SetHighlightTexture("Interface\\FriendsFrame\\InformationIcon-Highlight", "ADD")
+	Widgets.SetTooltip(info, BuildInfoTooltip)
+	return info
 end
 
 --- Shows the group-only totems in a raid group's heading, each above the column of its element.
@@ -698,6 +729,7 @@ function EncounterStrip.Create(parent, x, y, width)
 		strip.popup:SetShown(not strip.popup:IsShown())
 	end)
 	strip.popup = CreatePopup()
+	strip.info = NewInfoIcon()
 
 	strip.back = NewArrow("SteppersDecrementButtonTemplate")
 	strip.back:SetPoint("RIGHT", strip.picker, "LEFT", -ARROW_GAP, 0)
