@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc4
 
 - Reviewed the recommended totems for every boss against boss guides, combat logs and the game's data:
   - Time-Lost Battalion: removed Poison Cleansing and Fire Resistance.
