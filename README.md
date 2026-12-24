@@ -1,8 +1,6 @@
 # Totem Moot
 
-Totem Moot is a totem assignment addon for World of Warcraft: Forever. The group shares one board that shows which totems each shaman is assigned. The addon warns about totems that clash, lists the totems recommended for each raid encounter, and can update each shaman's macros when their assignments change.
-
-The current version is a release candidate for 1.0.0.
+Totem Moot is a totem assignment addon for World of Warcraft: Forever. The group shares one board that shows which totems each shaman is assigned. The addon warns about totems that may clash, lists recommended totems for each raid encounter, and can update each shaman's macros when their assignments change.
 
 ## Usage
 
