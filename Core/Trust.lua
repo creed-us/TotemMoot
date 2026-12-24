@@ -6,7 +6,7 @@ local _, ns = ...
 -- The player ticks the editors they follow: the leader, assistants, guild members, friends and
 -- the players and guilds on their trusted list. An editor who is any one of those is followed. All
 -- but the first two can also change this character's totems without a rank. Assignments can be
--- paused, and can be ignored in battlegrounds. The raid board shows every assignment regardless.
+-- paused, and can be ignored in battlegrounds. The Moot Board shows every assignment regardless.
 
 local Trust = {}
 ns.Trust = Trust
@@ -132,14 +132,16 @@ end
 -------------------------------------------------------------------------------
 
 function Trust.IsPaused()
-	return ns.Settings.character.paused
+	return ns.Options.Get("paused")
 end
 
 --- Pauses assignments or resumes them. While they are paused, the player's own totems are used.
 function Trust.SetPaused(isPaused)
-	ns.Settings.character.paused = isPaused
-	onChanged()
+	ns.Options.Set("paused", isPaused)
 end
+ns.Options.OnChange("paused", function()
+	onChanged()
+end)
 
 --- Calls `listener()` when the trusted list changes and when assignments are paused or resumed.
 function Trust.OnChange(listener)
@@ -174,8 +176,10 @@ end
 --- True if a checklist has an entry that someone can match. The trusted list may be empty.
 function Trust.FollowsSomeone(option)
 	for _, value in ipairs(Options.CHECKLISTS[option]) do
-		if Options.IsTicked(option, value)
-			and (value ~= "trusted" or HasGuilds() or next(ns.Settings.account.trusted.players)) then
+		if
+			Options.IsTicked(option, value)
+			and (value ~= "trusted" or HasGuilds() or next(ns.Settings.account.trusted.players))
+		then
 			return true
 		end
 	end
@@ -228,9 +232,11 @@ function Trust.Accepts(name)
 		return false
 	end
 	local option = CurrentOption()
-	return Options.IsTicked(option, "trusted") and IsTrusted(name) or Trust.IsRelated(name, {
-		guild = Options.IsTicked(option, "guild"), friends = Options.IsTicked(option, "friends"),
-	})
+	return Options.IsTicked(option, "trusted") and IsTrusted(name)
+		or Trust.IsRelated(name, {
+			guild = Options.IsTicked(option, "guild"),
+			friends = Options.IsTicked(option, "friends"),
+		})
 end
 
 --- True if a shaman's client says that the player may change the shaman's totems. `openTo` is what it

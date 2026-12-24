@@ -11,7 +11,9 @@ end
 
 function TestEvents:testHandlersGetTheEventAndItsArguments()
 	local got
-	self.events.On("TEST", function(...) got = { ... } end)
+	self.events.On("TEST", function(...)
+		got = { ... }
+	end)
 	self.client:Fire("TEST", 1, 2)
 	lu.assertEquals(got, { "TEST", 1, 2 })
 end
@@ -29,7 +31,9 @@ end
 
 function TestEvents:testAddingTwiceCallsOnce()
 	local calls = 0
-	local function Handler() calls = calls + 1 end
+	local function Handler()
+		calls = calls + 1
+	end
 	self.events.On("TEST", Handler)
 	self.events.On("TEST", Handler)
 	self.client:Fire("TEST")
@@ -43,7 +47,9 @@ function TestEvents:testUnsubscribingDuringDispatchSkipsNobody()
 		self.events.Off("TEST", Once)
 	end
 	self.events.On("TEST", Once)
-	self.events.On("TEST", function() calls = calls + 10 end)
+	self.events.On("TEST", function()
+		calls = calls + 10
+	end)
 	self.client:Fire("TEST")
 	self.client:Fire("TEST")
 	lu.assertEquals(calls, 21)

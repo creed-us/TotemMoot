@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0.0-rc2
+
+- The Raid Board is now called the Moot Board.
+- For shamans, the minimap button's tooltip lists the totems in use and who assigned them. It also shows totems that someone you don't follow has asked for.
+- Fixed macros going back to your own preference when someone you don't follow changed a slot. They now keep the last totem set by you or someone you follow.
+- You can accept a totem that someone you don't follow has asked for by choosing it on the board. Before, this did nothing.
+- Clearer wording where a totem is missing in several groups, such as "Mana Spring: groups 2, 3".
+- Warnings on the board now have three levels. Red: Windfury with Flametongue, or two of the same raid-wide totem. Orange: two of the same group buff, a totem to avoid on the selected boss, or one the shaman hasn't learned.
+- Added a plain warning sign, without a color, for two Tremor, Poison Cleansing, Disease Cleansing or Grounding Totems in one group. It doesn't turn the minimap icon red by itself.
+- Recommended totems use the same colors: a missing basic totem (Windfury or Flametongue, Grace of Air, Strength of Earth) is red, and a missing totem that counters the selected boss is orange.
+- Fill Gaps now places the basic totems first, then the totems that counter the boss, then Mana Spring. To make room for a basic totem, it can suggest replacing any other totem, but never one set to Own Choice.
+- Fill Gaps now suggests Windfury over Flametongue, also if Flametongue is already assigned. It uses Flametongue only if Windfury can't be placed, or if nobody has Windfury and a shaman it can't change already has Flametongue.
+- Fill Gaps no longer changes the totems of shamans who don't follow your assignments. If totems are still missing, it lists who was left out. You can still assign totems to them on the board.
+- Added a Fill Recommended checkbox to the Fill Gaps panel, on by default. If it isn't ticked, only the basic totems are suggested. Your last choice is remembered.
+- The My Assignments options moved from the gear menu on the Moot Board to a new one on My Macros, because they only matter to shamans. They are still in the game's options too.
+- New option to play a chime when totems need attention, for the same problems that turn the minimap icon red. Off by default. Choose whether it plays for ready checks, new problems or both, and pick the sound, volume and channel in the game's options. You can also enter the ID or name of any sound in the game.
+- The minimap button's right-click menu and both gear menus have a Moot Options entry, which opens the addon's page in the game's options.
+- Pause Assignments is also in the game's options.
+- The board shows the basic totems before you select an encounter, and Fill Gaps can fill them.
+- Added an Undo button for your own changes. Right-click it to restore the totems from one of the last three encounters, or from when you closed the board, for example after someone has cleared them. Unset All no longer asks first, because you can undo it.
+- Added a Redo button beside it, in case you undo too much.
+- Totems recommended for a single group are lined up with the columns of the board.
+- Only problems have a color. A recommended totem flashes green when it is assigned instead of staying green, and red when it is unassigned.
+- Shamans you can't edit have a lock beside their name, and their slots no longer react to the mouse.
+- Bosses you've killed this reset are crossed out in the encounter list.
+- Buttons and menu entries are capitalized the same way everywhere.
+- Added arrows beside the encounter's name to go through the encounters one by one, in the same order as the list.
+- Selecting an encounter in the example raid no longer changes the one selected for your own raid.
+- Khalith the Dreadspinner is now listed as Khalith and Broodweaver Arrax, and can be found by either name.
+
 ## 1.0.0-rc1
 
 Added:

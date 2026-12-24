@@ -25,7 +25,12 @@ end
 -- that is caused by its parent.
 function M.NewWidget(parent)
 	local widget = {
-		events = {}, scripts = {}, shown = true, enabled = true, parent = parent, children = {},
+		events = {},
+		scripts = {},
+		shown = true,
+		enabled = true,
+		parent = parent,
+		children = {},
 	}
 	if parent then
 		table.insert(parent.children, widget)
@@ -35,28 +40,44 @@ function M.NewWidget(parent)
 	widget.Instructions = parent and M.NewWidget() or nil
 
 	local function Announce(frame, script)
-		if frame.scripts[script] then frame.scripts[script](frame) end
+		if frame.scripts[script] then
+			frame.scripts[script](frame)
+		end
 		for _, child in ipairs(frame.children) do
-			if child.shown then Announce(child, script) end
+			if child.shown then
+				Announce(child, script)
+			end
 		end
 	end
 	function widget:IsVisible()
 		return self.shown and (not self.parent or self.parent:IsVisible())
 	end
 
-	function widget:RegisterEvent(event) self.events[event] = true end
-	function widget:UnregisterEvent(event) self.events[event] = nil end
-	function widget:SetScript(name, script) self.scripts[name] = script end
+	function widget:RegisterEvent(event)
+		self.events[event] = true
+	end
+	function widget:UnregisterEvent(event)
+		self.events[event] = nil
+	end
+	function widget:SetScript(name, script)
+		self.scripts[name] = script
+	end
 	function widget:HookScript(name, script)
 		local original = self.scripts[name]
 		self.scripts[name] = function(...)
-			if original then original(...) end
+			if original then
+				original(...)
+			end
 			script(...)
 		end
 	end
 
-	function widget:GetScript(name) return self.scripts[name] end
-	function widget:IsShown() return self.shown end
+	function widget:GetScript(name)
+		return self.scripts[name]
+	end
+	function widget:IsShown()
+		return self.shown
+	end
 	function widget:SetShown(shown)
 		shown = shown and true or false
 		if shown ~= self.shown then
@@ -66,27 +87,79 @@ function M.NewWidget(parent)
 			end
 		end
 	end
-	function widget:Show() self:SetShown(true) end
-	function widget:Hide() self:SetShown(false) end
+	function widget:Show()
+		self:SetShown(true)
+	end
+	function widget:Hide()
+		self:SetShown(false)
+	end
 
-	function widget:SetPoint(...) self.point = { ... } end
-	function widget:GetPoint() return unpack(self.point or {}) end
-	function widget:GetParent() return self.parent end
-	function widget:SetParent(new) self.parent = new end
-	function widget:SetTexture(texture) self.texture = texture end
-	function widget:SetDesaturated(isGrey) self.desaturated = isGrey end
-	function widget:SetAtlas(atlas) self.atlas = atlas end
-	function widget:SetText(text) self.text_ = text end
-	function widget:GetText() return self.text_ end
-	function widget:GetStringHeight() return 12 end
-	function widget:SetChecked(checked) self.checked = checked end
-	function widget:GetChecked() return self.checked end
-	function widget:LockHighlight() self.highlighted = true end
-	function widget:UnlockHighlight() self.highlighted = false end
-	function widget:SetVerticalScroll(offset) self.scroll = offset end
-	function widget:GetVerticalScroll() return self.scroll or 0 end
-	function widget:SetEnabled(enabled) self.enabled = enabled end
-	function widget:SetSelectionText(getText) self.getText = getText end
+	function widget:SetPoint(...)
+		self.point = { ... }
+	end
+	function widget:GetPoint()
+		return unpack(self.point or {})
+	end
+	function widget:GetParent()
+		return self.parent
+	end
+	function widget:SetParent(new)
+		self.parent = new
+	end
+	function widget:SetTexture(texture)
+		self.texture = texture
+	end
+	function widget:SetDesaturated(isGrey)
+		self.desaturated = isGrey
+	end
+	function widget:SetAtlas(atlas)
+		self.atlas = atlas
+	end
+	function widget:SetText(text)
+		self.text_ = text
+	end
+	function widget:GetText()
+		return self.text_
+	end
+	function widget:GetStringHeight()
+		return 12
+	end
+	function widget:GetStringWidth()
+		return 6 * #(self.text_ or "")
+	end
+	function widget:SetSize(width, height)
+		self.width, self.height = width, height
+	end
+	function widget:SetWidth(width)
+		self.width = width
+	end
+	function widget:Play()
+		self.plays = (self.plays or 0) + 1
+	end -- for animations
+	function widget:SetChecked(checked)
+		self.checked = checked
+	end
+	function widget:GetChecked()
+		return self.checked
+	end
+	function widget:LockHighlight()
+		self.highlighted = true
+	end
+	function widget:UnlockHighlight()
+		self.highlighted = false
+	end
+	function widget:SetVerticalScroll(offset)
+		self.scroll = offset
+	end
+	function widget:GetVerticalScroll()
+		return self.scroll or 0
+	end
+	function widget:SetEnabled(enabled)
+		self.enabled = enabled
+	end
+	function widget:SetSelectionText(getText)
+		self.getText = getText
+	end
 
 	-- Like the game's dropdown, this builds the menu when it is set up.
 	function widget:SetupMenu(generator)
@@ -96,7 +169,9 @@ function M.NewWidget(parent)
 	function widget:GenerateMenu()
 		self.options, self.titles = {}, {}
 		self.generator(self, {
-			CreateTitle = function(_, text) table.insert(self.titles, text) end,
+			CreateTitle = function(_, text)
+				table.insert(self.titles, text)
+			end,
 			CreateDivider = function() end,
 			SetScrollMode = function() end,
 			CreateButton = function(_, label, click)
@@ -104,7 +179,13 @@ function M.NewWidget(parent)
 					local option = {
 						label = label,
 						pick = click,
-						SetTooltip = function(option, show) option.showTooltip = show end,
+						enabled = true,
+						SetTooltip = function(option, show)
+							option.showTooltip = show
+						end,
+						SetEnabled = function(option, enabled)
+							option.enabled = enabled
+						end,
 					}
 					table.insert(self.options, option)
 					return option
@@ -113,15 +194,21 @@ function M.NewWidget(parent)
 				self.submenus = self.submenus or {}
 				self.submenus[label] = submenu
 				local root
-				submenu:SetupMenu(function(_, inner) root = inner end)
+				submenu:SetupMenu(function(_, inner)
+					root = inner
+				end)
 				return root
 			end,
 			CreateCheckbox = function(_, label, isSelected, select, data)
 				local option = {
 					label = label,
 					selected = isSelected(data),
-					pick = function() select(data) end,
-					SetTooltip = function(option, show) option.showTooltip = show end,
+					pick = function()
+						select(data)
+					end,
+					SetTooltip = function(option, show)
+						option.showTooltip = show
+					end,
 				}
 				table.insert(self.options, option)
 				return option
@@ -130,8 +217,12 @@ function M.NewWidget(parent)
 				local option = {
 					label = label,
 					selected = isSelected(data),
-					pick = function() select(data) end,
-					SetTooltip = function(option, show) option.showTooltip = show end,
+					pick = function()
+						select(data)
+					end,
+					SetTooltip = function(option, show)
+						option.showTooltip = show
+					end,
 				}
 				table.insert(self.options, option)
 				return option
@@ -142,7 +233,9 @@ function M.NewWidget(parent)
 	return setmetatable(widget, {
 		__index = function(_, key)
 			if key:match("^Create") or key:match("^Get.*Texture$") then
-				return function() return M.NewWidget() end
+				return function()
+					return M.NewWidget()
+				end
 			elseif key:match("^%u") then
 				return function() end
 			end
@@ -178,12 +271,20 @@ function M.New()
 	end
 
 	DEFAULT_CHAT_FRAME = {
-		AddMessage = function(_, text) client.chat[#client.chat + 1] = text end,
+		AddMessage = function(_, text)
+			client.chat[#client.chat + 1] = text
+		end,
 	}
 	C_Timer = {
-		After = function(_, callback) client.timers[#client.timers + 1] = callback end,
+		After = function(_, callback)
+			client.timers[#client.timers + 1] = callback
+		end,
 	}
-	C_AddOns = { GetAddOnMetadata = function() return client.version or "1.2.3" end }
+	C_AddOns = {
+		GetAddOnMetadata = function()
+			return client.version or "1.2.3"
+		end,
+	}
 	SlashCmdList = {}
 
 	-- client.group is an array of { first, surname, class, rank, group, online }. In a group of
@@ -202,7 +303,9 @@ function M.New()
 		for _, member in ipairs(client.group) do
 			if member ~= client.me then
 				index = index - 1
-				if index == 0 then return member end
+				if index == 0 then
+					return member
+				end
 			end
 		end
 	end
@@ -214,12 +317,22 @@ function M.New()
 	UnitClass = function(unit)
 		return "Localized", unit == "player" and client.class or Member(unit).class
 	end
-	UnitIsConnected = function(unit) return Member(unit).online ~= false end
-	UnitGroupRolesAssigned = function(unit) return Member(unit).role or "NONE" end
+	UnitIsConnected = function(unit)
+		return Member(unit).online ~= false
+	end
+	UnitGroupRolesAssigned = function(unit)
+		return Member(unit).role or "NONE"
+	end
 	TANK, HEALER, DAMAGER = "Tank", "Healer", "Damage"
-	GetMicroIconForRole = function(role) return "icon-" .. role end
-	UnitIsGroupLeader = function(unit) return Member(unit).rank == 2 end
-	GetNumGroupMembers = function() return #client.group end
+	GetMicroIconForRole = function(role)
+		return "icon-" .. role
+	end
+	UnitIsGroupLeader = function(unit)
+		return Member(unit).rank == 2
+	end
+	GetNumGroupMembers = function()
+		return #client.group
+	end
 	GetRaidRosterInfo = function(index)
 		local member = client.group[index]
 		return member.first, member.rank or 0, member.group or 1
@@ -228,21 +341,41 @@ function M.New()
 	IsInGroup = function(category)
 		return client.inGroup and (category == nil or client.queued == true)
 	end
-	IsInRaid = function() return client.inRaid end
+	IsInRaid = function()
+		return client.inRaid
+	end
 
 	client.now = 1000000
 	GetInstanceInfo = function()
 		return "", client.instance and "raid" or "none", client.difficulty or 0, "", 0, 0, false, client.instance or 0
 	end
-	GetRealZoneText = function() return client.zone or "" end
+	GetRealZoneText = function()
+		return client.zone or ""
+	end
 	-- client.lockouts is an array of { instance, difficulty, expired, killed = { [encounter ID] = true } }.
 	client.lockouts, client.raidInfoRequests = {}, 0
-	RequestRaidInfo = function() client.raidInfoRequests = client.raidInfoRequests + 1 end
-	GetNumSavedInstances = function() return #client.lockouts end
+	RequestRaidInfo = function()
+		client.raidInfoRequests = client.raidInfoRequests + 1
+	end
+	GetNumSavedInstances = function()
+		return #client.lockouts
+	end
 	GetSavedInstanceInfo = function(index)
 		local lockout = client.lockouts[index]
-		return "Localized", index, 0, lockout.difficulty, not lockout.expired, false, 0, true, 20, "", 0, 0,
-			false, lockout.instance
+		return "Localized",
+			index,
+			0,
+			lockout.difficulty,
+			not lockout.expired,
+			false,
+			0,
+			true,
+			20,
+			"",
+			0,
+			0,
+			false,
+			lockout.instance
 	end
 	C_RaidLocks = {
 		IsEncounterComplete = function(instance, encounter, difficulty)
@@ -264,24 +397,34 @@ function M.New()
 		local member = Member(unit)
 		return member and "Player-" .. member.first .. " " .. member.surname
 	end
-	UnitIsInMyGuild = function(unit) return Member(unit).guild == true end
+	UnitIsInMyGuild = function(unit)
+		return Member(unit).guild == true
+	end
 	-- Members with a `guildName` are in that guild. It isn't available for those who are `far` away.
 	GetGuildInfo = function(unit)
 		local member = Member(unit)
 		return (unit == "player" or not member.far) and member.guildName or nil
 	end
-	C_FriendList = { IsFriend = function(guid)
-		for _, name in ipairs(client.friends) do
-			if guid == "Player-" .. name then return true end
-		end
-		return false
-	end }
-	C_BattleNet = { GetAccountInfoByGUID = function(guid)
-		return guid == "Player-" .. (client.accountFriend or "") and { isFriend = true } or nil
-	end }
+	C_FriendList = {
+		IsFriend = function(guid)
+			for _, name in ipairs(client.friends) do
+				if guid == "Player-" .. name then
+					return true
+				end
+			end
+			return false
+		end,
+	}
+	C_BattleNet = {
+		GetAccountInfoByGUID = function(guid)
+			return guid == "Player-" .. (client.accountFriend or "") and { isFriend = true } or nil
+		end,
+	}
 	ReadyCheckFrame = M.NewWidget()
 	ReadyCheckFrame:Hide()
-	UnitIsDead = function() return client.targetIsDead == true end
+	UnitIsDead = function()
+		return client.targetIsDead == true
+	end
 	strsplit = function(separator, text)
 		local parts = {}
 		for part in text:gmatch("[^" .. separator .. "]+") do
@@ -289,48 +432,86 @@ function M.New()
 		end
 		return unpack(parts)
 	end
-	GetServerTime = function() return math.floor(client.now) end
-	GetTime = function() return client.now end
+	GetServerTime = function()
+		return math.floor(client.now)
+	end
+	GetTime = function()
+		return client.now
+	end
 	date = os.date
 	client.addonMessages = {}
-	Enum = { SendAddonMessageResult = {
-		Success = 0, AddonMessageThrottle = 3, NotInGroup = 5, ChannelThrottle = 8,
-		GeneralError = 9, AddOnMessageLockdown = 11,
-	} }
+	Enum = {
+		SendAddonMessageResult = {
+			Success = 0,
+			AddonMessageThrottle = 3,
+			NotInGroup = 5,
+			ChannelThrottle = 8,
+			GeneralError = 9,
+			AddOnMessageLockdown = 11,
+		},
+	}
 	C_ChatInfo = {
 		RegisterAddonMessagePrefix = function() end,
-		InChatMessagingLockdown = function() return client.locked or false end,
+		InChatMessagingLockdown = function()
+			return client.locked or false
+		end,
 		SendAddonMessage = function(_, text)
 			assert(#text <= 255, "message too long")
-			if client.sendResult then return client.sendResult end
+			if client.sendResult then
+				return client.sendResult
+			end
 			table.insert(client.addonMessages, text)
 			return 0
 		end,
 	}
-	InCombatLockdown = function() return client.inCombat end
-	IsShiftKeyDown = function() return client.shift == true end
+	InCombatLockdown = function()
+		return client.inCombat
+	end
+	IsShiftKeyDown = function()
+		return client.shift == true
+	end
 
 	-- The minimap is 200 wide and centered on 0,0.
 	Minimap = M.NewWidget()
-	function Minimap:GetWidth() return 200 end
-	function Minimap:GetHeight() return 200 end
-	function Minimap:GetCenter() return 0, 0 end
-	function Minimap:GetEffectiveScale() return 2 end
+	function Minimap:GetWidth()
+		return 200
+	end
+	function Minimap:GetHeight()
+		return 200
+	end
+	function Minimap:GetCenter()
+		return 0, 0
+	end
+	function Minimap:GetEffectiveScale()
+		return 2
+	end
 	GetMinimapShape = nil
 	client.cursor = { 0, 0 }
-	GetCursorPosition = function() return unpack(client.cursor) end
+	GetCursorPosition = function()
+		return unpack(client.cursor)
+	end
 
 	-- The game's options. client.optionsPage holds the addon's page once it has been
 	-- registered.
 	SettingsPanel = M.NewWidget()
-	function SettingsPanel:HasUnappliedSettings() return client.unappliedSettings or false end
+	function SettingsPanel:HasUnappliedSettings()
+		return client.unappliedSettings or false
+	end
 	HideUIPanel = function(frame)
 		assert(not client.inCombat, "blocked in combat")
 		frame:Hide()
 	end
+	-- Rows of the page. `row.parent` is the row it is indented below, if any.
+	local function NewRow(row)
+		function row:SetParentInitializer(parent, isEnabled)
+			assert(parent ~= nil and parent ~= self)
+			self.parent, self.isEnabled = parent, isEnabled
+		end
+		return row
+	end
 	CreateSettingsButtonInitializer = function(name, buttonText, click, tooltip, addSearchTags)
 		assert(name and buttonText and addSearchTags ~= nil)
-		return { name = name, text = buttonText, click = click, tooltip = tooltip }
+		return NewRow({ name = name, text = buttonText, click = click, tooltip = tooltip })
 	end
 	CreateSettingsListSectionHeaderInitializer = function(name)
 		return { heading = name }
@@ -339,10 +520,16 @@ function M.New()
 		VarType = { Boolean = "boolean", String = "string", Number = "number" },
 		RegisterVerticalLayoutCategory = function(name)
 			local page = { name = name, buttons = {}, settings = {}, checkboxes = {}, dropdowns = {} }
-			page.headings = {}
-			return page, { AddInitializer = function(_, initializer)
-				table.insert(initializer.heading and page.headings or page.buttons, initializer)
-			end }
+			page.headings, page.sliders = {}, {}
+			function page.GetID()
+				return 7
+			end
+			return page,
+				{
+					AddInitializer = function(_, initializer)
+						table.insert(initializer.heading and page.headings or page.buttons, initializer)
+					end,
+				}
 		end,
 		RegisterProxySetting = function(page, variable, variableType, name, default, get, set)
 			assert(type(name) == "string" and type(variable) == "string")
@@ -351,19 +538,38 @@ function M.New()
 			local setting = { name = name, default = default, GetValue = get, updates = 0 }
 			function setting.SetValue(_, value)
 				assert(type(value) == variableType)
-				if value ~= get() then set(value) end
+				if value ~= get() then
+					set(value)
+				end
 			end
-			function setting:NotifyUpdate() self.updates = self.updates + 1 end
+			function setting:NotifyUpdate()
+				self.updates = self.updates + 1
+			end
 			page.settings[variable] = setting
 			return setting
 		end,
 		CreateCheckbox = function(page, setting, tooltip)
 			setting.tooltip = tooltip
 			table.insert(page.checkboxes, setting)
+			return NewRow({ setting = setting })
+		end,
+		CreateSliderOptions = function(low, high, step)
+			local options = { low = low, high = high, step = step }
+			function options:SetLabelFormatter(label, format)
+				self.label, self.format = label, format
+			end
+			return options
+		end,
+		CreateSlider = function(page, setting, options, tooltip)
+			assert(setting.default >= options.low and setting.default <= options.high and options.format)
+			setting.tooltip = tooltip
+			local slider = NewRow({ setting = setting, options = options })
+			table.insert(page.sliders, slider)
+			return slider
 		end,
 		CreateDropdown = function(page, setting, options, tooltip)
 			setting.tooltip = tooltip
-			local dropdown = { setting = setting, options = options() }
+			local dropdown = NewRow({ setting = setting, options = options(), build = options })
 			table.insert(page.dropdowns, dropdown)
 			return dropdown
 		end,
@@ -378,13 +584,28 @@ function M.New()
 					assert(type(value) == "number" and type(label) == "string")
 					data[#data + 1] = { value = value, label = label, isCheckbox = true }
 				end,
-				GetData = function() return data end,
+				GetData = function()
+					return data
+				end,
 			}
 		end,
-		RegisterAddOnCategory = function(page) client.optionsPage = page end,
+		RegisterAddOnCategory = function(page)
+			client.optionsPage = page
+		end,
+		OpenToCategory = function(id)
+			assert(not client.inCombat, "blocked in combat")
+			client.openedPage = id
+		end,
 	}
 
-	issecretvalue = function() return false end
+	issecretvalue = function()
+		return false
+	end
+	C_Texture = {
+		GetAtlasInfo = function()
+			return { width = 20, height = 24 }
+		end,
+	}
 	UIParent = M.NewWidget()
 	GameTooltip = M.NewWidget()
 	GameTooltip_Hide = function() end
@@ -396,13 +617,49 @@ function M.New()
 	UISpecialFrames = {}
 	PanelTemplates_SetNumTabs = function() end
 	PanelTemplates_SetTab = function() end
-	MenuUtil = { CreateContextMenu = function(owner, generator)
-		client.menu = M.NewWidget()
-		client.menu:SetupMenu(function(_, root) generator(owner, root) end)
-	end }
+	MenuUtil = {
+		CreateContextMenu = function(owner, generator)
+			client.menu = M.NewWidget()
+			client.menu:SetupMenu(function(_, root)
+				generator(owner, root)
+			end)
+		end,
+	}
+	ACCEPT, CANCEL = "Accept", "Cancel"
 	SOUNDKIT = {}
 	PlaySound = function() end
-	C_AddOns.IsAddOnLoaded = function(name) return name == client.otherAddon end
+	-- client.sounds lists the sounds that addons started and didn't stop at once.
+	client.sounds, client.missingSounds = {}, {}
+	C_Sound = {
+		PlaySoundWithOptions = function(params)
+			if client.muted or client.missingSounds[params.soundKitID] then
+				return
+			end
+			table.insert(client.sounds, params)
+			client.soundAt = client.now
+			return true, params
+		end,
+	}
+	StopSound = function(params)
+		if client.sounds[#client.sounds] == params and client.soundAt == client.now then
+			table.remove(client.sounds)
+		end
+	end
+	MinimalSliderWithSteppersMixin = { Label = { Right = 2 } }
+	tContains = function(list, value)
+		for _, each in ipairs(list) do
+			if each == value then
+				return true
+			end
+		end
+		return false
+	end
+	strtrim = function(text)
+		return (text:match("^%s*(.-)%s*$"))
+	end
+	C_AddOns.IsAddOnLoaded = function(name)
+		return name == client.otherAddon
+	end
 
 	TotemMootDB, TotemMootCharDB = nil, nil
 	TotemMootProbeDB, TotemMootProbeCharDB = nil, nil

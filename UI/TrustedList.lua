@@ -1,7 +1,7 @@
 local _, ns = ...
 
 --- The window for editing the list of trusted players and guilds. It opens from the gear menu on
--- the raid board and from the game's options page. Core/Trust.lua applies the list.
+-- My Macros and from the game's options page. Core/Trust.lua applies the list.
 
 local TrustedList = {}
 ns.TrustedList = TrustedList
@@ -169,7 +169,7 @@ end
 local function CreateWindow()
 	window = CreateFrame("Frame", "TotemMootTrustedFrame", UIParent, "DefaultPanelTemplate")
 	window:Hide()
-	window:SetFrameStrata("DIALOG") -- above the raid board and the game's options
+	window:SetFrameStrata("DIALOG") -- above the Moot Board and the game's options
 	window:SetToplevel(true)
 	window:SetSize(WIDTH, HEIGHT)
 	window:SetPoint("CENTER")
@@ -205,8 +205,7 @@ local function CreateWindow()
 		Add("guilds")
 	end)
 	window.addGuild:SetPoint("LEFT", window.addPlayer, "RIGHT", 4, 0)
-	window.fromGroup = Widgets.NewDropdown(window, MARGIN + 2 * BUTTON_WIDTH + 8, -93, BUTTON_WIDTH + 2,
-		BuildGroupMenu)
+	window.fromGroup = Widgets.NewDropdown(window, MARGIN + 2 * BUTTON_WIDTH + 8, -93, BUTTON_WIDTH + 2, BuildGroupMenu)
 	window.fromGroup:SetSelectionText(function()
 		return L.TRUSTED_FROM_GROUP
 	end)

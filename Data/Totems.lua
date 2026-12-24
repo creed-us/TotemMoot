@@ -46,8 +46,14 @@ local LIST = {
 	{ key = "poisoncleansing", element = "water", spell = 8166, reach = "group" },
 	{ key = "diseasecleansing", element = "water", spell = 8170, reach = "group" },
 
-	{ key = "windfury", element = "air", spell = 8512, shared = true, reach = "raid",
-		excludes = { flametongue = true } },
+	{
+		key = "windfury",
+		element = "air",
+		spell = 8512,
+		shared = true,
+		reach = "raid",
+		excludes = { flametongue = true },
+	},
 	{ key = "graceofair", element = "air", spell = 8835, shared = true, reach = "raid" },
 	{ key = "grounding", element = "air", spell = 8177, reach = "group" },
 	{ key = "natureresist", element = "air", spell = 10595, shared = true, reach = "raid" },

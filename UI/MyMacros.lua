@@ -190,8 +190,14 @@ local function BuildTotemMenu(row, root)
 	end)
 end
 
---- Creates the icon beside the dropdown that is shown when the group's assignment differs from
--- the player's preference.
+--- True if a totem is assigned that isn't the player's preference, or that their macros don't use.
+local function IsDifferent(element)
+	local assigned, pick = ns.Group.MyAssignment(element), Loadout.Pick(element)
+	local current = Loadout.Current(element)
+	return assigned ~= nil and current ~= nil and (assigned ~= current or pick ~= nil and assigned ~= pick)
+end
+
+--- Creates the icon beside the dropdown that explains the difference; see IsDifferent.
 local function NewDifferenceTip(row)
 	local tip = CreateFrame("Frame", nil, row)
 	tip:SetSize(16, 16)
@@ -201,13 +207,13 @@ local function NewDifferenceTip(row)
 	icon:SetAllPoints()
 	icon:SetTexture("Interface\\FriendsFrame\\InformationIcon")
 	SetTooltip(tip, function()
-		local key, by = ns.Group.MyAssignment(row.element)
-		local pick = Loadout.Pick(row.element)
-		if key and pick then -- either one may have changed since then
+		if IsDifferent(row.element) then -- it may have changed since then
+			local key, by = ns.Group.MyAssignment(row.element)
 			GameTooltip:SetText(L.ASSIGNED:format(by, Spells.DisplayName(key)), 1, 1, 1, 1, true)
 			local follows, reason = ns.Trust.Follows(by)
 			local text = follows and L.TIP_DIFFERS or L["IGNORING_" .. reason] .. " " .. L.TIP_DIFFERS_IGNORED
-			GameTooltip:AddLine(text:format(Spells.DisplayName(pick)), nil, nil, nil, true)
+			local other = follows and Loadout.Pick(row.element) or Loadout.Current(row.element)
+			GameTooltip:AddLine(text:format(Spells.DisplayName(other)), nil, nil, nil, true)
 		end
 	end)
 	return tip
@@ -223,8 +229,10 @@ local function NewArrow(row, direction, y, step, tip)
 	arrow:SetDisabledTexture(texture .. "Disabled")
 	arrow:SetHighlightTexture(texture .. "Highlight", "ADD")
 	for _, region in ipairs({
-		arrow:GetNormalTexture(), arrow:GetPushedTexture(),
-		arrow:GetDisabledTexture(), arrow:GetHighlightTexture(),
+		arrow:GetNormalTexture(),
+		arrow:GetPushedTexture(),
+		arrow:GetDisabledTexture(),
+		arrow:GetHighlightTexture(),
 	}) do
 		region:SetTexCoord(0.25, 0.75, 0.25, 0.75)
 	end
@@ -294,8 +302,7 @@ local function RefreshElementRow(row)
 	row.up:SetEnabled(row.position > 1)
 	row.down:SetEnabled(row.position < #panel.rows)
 	row.dropdown:GenerateMenu()
-	local assigned, pick = ns.Group.MyAssignment(row.element), Loadout.Pick(row.element)
-	row.difference:SetShown(assigned ~= nil and pick ~= nil and assigned ~= pick)
+	row.difference:SetShown(IsDifferent(row.element))
 	row.inSequence:SetChecked(Loadout.IsInSequence(row.element))
 	RefreshMacro(row.element, row.manage, row.macro, row.status, icon)
 
@@ -416,8 +423,11 @@ local function RefreshCallRow(row)
 	end
 	for _, state in ipairs(CALL_PRIORITY) do
 		if found[state] then
-			row.status:Set(state, L["CALL_STATE_" .. state]:format(found[state]),
-				state == "changed" and L.FIX_changed or nil)
+			row.status:Set(
+				state,
+				L["CALL_STATE_" .. state]:format(found[state]),
+				state == "changed" and L.FIX_changed or nil
+			)
 			return
 		end
 	end
@@ -431,8 +441,7 @@ local function Refresh()
 	for _, row in ipairs(panel.rows) do
 		RefreshElementRow(row)
 	end
-	RefreshMacro("sequence", panel.sequence.manage, panel.sequence.macro, panel.sequence.status,
-		SEQUENCE_ICON)
+	RefreshMacro("sequence", panel.sequence.manage, panel.sequence.macro, panel.sequence.status, SEQUENCE_ICON)
 	RefreshCallRow(panel.call)
 	panel.follow.inRaid:GenerateMenu()
 	panel.follow.inGroup:GenerateMenu()
@@ -488,7 +497,8 @@ function MyMacros.Create(window)
 	panel.Refresh = Refresh
 
 	local intro = NewText(panel, "GameFontHighlightSmall", 70, -32, L.INTRO)
-	intro:SetWidth(WIDTH - 90)
+	intro:SetWidth(WIDTH - 112)
+	panel.options = Widgets.NewGearButton(panel, "macros")
 
 	local headerY = ROWS_TOP + HEADER_OFFSET
 	NewText(panel, "GameFontNormalSmall", 12 + COLUMN_TOTEM + 4, headerY, L.HEADER_TOTEM)

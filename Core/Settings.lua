@@ -10,19 +10,25 @@ ns.Settings = Settings
 
 --- Increase this when the layout of the saved data changes, and add an upgrade step for the old
 -- layout.
-Settings.SCHEMA = 2
+Settings.SCHEMA = 3
 
 --- Core/Options.lua describes how options work.
 Settings.DEFAULT_OPTIONS = {
 	groupByEffect = true, -- divide totem menus into Raid, Group and Damage & Utility
 	hideUnlearned = false, -- hide totems the shaman hasn't learned
 	totemsByGroup = true, -- show group-only recommendations in each raid group's heading
-	shiftOwnChoice = false, -- shift-click a slot on the raid board to set Own choice
+	shiftOwnChoice = false, -- shift-click a slot on the Moot Board to set Own Choice
 	announceChanges = true, -- print a chat message when someone changes this character's totems
 	ignoreQueued = true, -- don't use assignments made in battlegrounds
 	selectHovered = false, -- select a boss when the leader or an assistant points at it
 	selectNext = false, -- select the next boss when the selected one dies
-	readyCheck = "off", -- "essentials" or "all" lists missing totems during a ready check; "essentials" is shown as Basic
+	fillRecommended = true, -- Fill Gaps suggests all recommended totems; if off, only the basic ones
+	-- "essentials" or "all" lists missing totems during a ready check; "essentials" is shown as Basic
+	readyCheck = "off",
+	chime = "off", -- when to play a sound about problems: "ready", "broken" or "both"; see UI/Chime.lua
+	chimeSound = 316447, -- a sound kit ID
+	chimeVolume = 50, -- percent
+	chimeChannel = "Master",
 	rememberPosition = false, -- open the window where it was last time
 	minimapButton = false,
 	minimapTab = "last", -- the tab the minimap button opens; see Options.CHOICES
@@ -30,6 +36,7 @@ Settings.DEFAULT_OPTIONS = {
 
 --- Options with a separate value for each character.
 Settings.DEFAULT_CHARACTER_OPTIONS = {
+	paused = false, -- true while the player uses only their own totems
 	-- Whose assignments to use; see Core/Trust.lua.
 	followInRaid = { leader = true, assistants = true, guild = false, friends = false, trusted = true },
 	followInGroup = { leader = true, guild = false, friends = false, trusted = true },
@@ -39,7 +46,7 @@ local ACCOUNT_DEFAULTS = {
 	schema = Settings.SCHEMA,
 	options = Settings.DEFAULT_OPTIONS,
 	trusted = { players = {}, guilds = {} }, -- [name in lowercase] = name; see Core/Trust.lua
-	-- encounter: ID of the encounter selected on the raid board, or nil
+	-- encounter: ID of the encounter selected on the Moot Board, or nil
 	minimapAngle = 200, -- degrees, counterclockwise from the right
 	-- windowPosition: { left, top }, saved only if the "rememberPosition" option is on
 }
@@ -55,12 +62,12 @@ local CHARACTER_DEFAULTS = {
 	sequenceReset = "combat/15",
 	macros = {}, -- [macro kind] = the last text written; see Output/MacroWriter.lua
 	options = Settings.DEFAULT_CHARACTER_OPTIONS,
-	paused = false, -- true while the player uses only their own totems
 	-- The group's plan, saved so that it survives /reload. `agreed` holds the last rows the
 	-- group is known to have, for shamans with edits that haven't been sent. See
-	-- Sync/Group.lua. `editors` and `guilds` hold what is known about other members; see
-	-- Core/Trust.lua.
-	group = { rows = {}, agreed = {}, editors = {}, guilds = {}, savedAt = 0 },
+	-- Sync/Group.lua. `replaced` holds this character's assignments that were replaced by
+	-- someone they don't follow. `editors` and `guilds` hold what is known about other members;
+	-- see Core/Trust.lua. `saves` holds the saved totem sets; see Sync/History.lua.
+	group = { rows = {}, agreed = {}, replaced = {}, editors = {}, guilds = {}, saves = {}, savedAt = 0 },
 	call = { page = 0, written = {}, previous = {} }, -- see Output/CallWriter.lua
 }
 
@@ -93,6 +100,12 @@ local function Upgrade(saved)
 		}
 	end
 	saved.followGroup = nil
+	-- Up to 1.0.0-rc1, this wasn't one of the options.
+	if saved.paused ~= nil then
+		saved.options = saved.options or {}
+		saved.options.paused = saved.paused
+		saved.paused = nil
+	end
 	saved.schema = Settings.SCHEMA
 end
 

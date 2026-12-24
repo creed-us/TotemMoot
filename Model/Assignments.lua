@@ -34,7 +34,7 @@ function Assignments:Choice(name, element)
 	return cell and cell.totem or Assignments.CLEARED
 end
 
---- Returns the assigned totem key, or nil for Own choice and for slots that aren't set.
+--- Returns the assigned totem key, or nil for Own Choice and for slots that aren't set.
 function Assignments:Totem(name, element)
 	local choice = self:Choice(name, element)
 	if choice ~= Assignments.OWN_CHOICE and choice ~= Assignments.CLEARED then
@@ -64,10 +64,10 @@ end
 
 --- Records a change made on this client. `choice` is a totem key, OWN_CHOICE or CLEARED; nil is
 -- the same as CLEARED. Returns false if the slot already had that value, in which case the
--- original editor and time are kept.
-function Assignments:Set(name, element, choice, by, now)
+-- original editor and time are kept, unless `takesOver` is true.
+function Assignments:Set(name, element, choice, by, now, takesOver)
 	choice = choice or Assignments.CLEARED
-	if self:Choice(name, element) == choice then
+	if self:Choice(name, element) == choice and not takesOver then
 		return false
 	end
 	local previous = self:Cell(name, element)

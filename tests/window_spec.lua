@@ -127,8 +127,18 @@ end
 
 --- Without a text for a status, the window would show the name of the missing key.
 function TestWindow:testEveryStateHasText()
-	for _, state in ipairs({ "nopick", "unknown", "toolong", "ok", "create", "update",
-		"missing", "edited", "nametaken", "full" }) do
+	for _, state in ipairs({
+		"nopick",
+		"unknown",
+		"toolong",
+		"ok",
+		"create",
+		"update",
+		"missing",
+		"edited",
+		"nametaken",
+		"full",
+	}) do
 		lu.assertNotEquals(self.ns.L["STATE_" .. state], "STATE_" .. state)
 	end
 	for _, state in ipairs({ "nopick", "pending", "ok", "changed", "unknown", "notallowed" }) do
@@ -145,8 +155,12 @@ function TestWindow:testListensOnlyWhileOpen()
 end
 
 local function DragTo(frame, left, top)
-	frame.GetLeft = function() return left end
-	frame.GetTop = function() return top end
+	frame.GetLeft = function()
+		return left
+	end
+	frame.GetTop = function()
+		return top
+	end
 	frame.scripts.OnDragStop(frame)
 end
 
@@ -158,7 +172,9 @@ function TestWindow:testThePositionIsRememberedOnlyWhenTurnedOn()
 	DragTo(self.frame, 250, 600)
 
 	local saved = TotemMootDB
-	local _, ns = shaman.Start(function() TotemMootDB = saved end)
+	local _, ns = shaman.Start(function()
+		TotemMootDB = saved
+	end)
 	SlashCmdList.TOTEMMOOT("")
 	local point, _, relativePoint, left, top = TotemMootFrame:GetPoint()
 	lu.assertEquals({ point, relativePoint, left, top }, { "TOPLEFT", "BOTTOMLEFT", 250, 600 })

@@ -19,19 +19,38 @@ function TestProbe:setUp()
 		AddOnRestrictionType = { Combat = 0 },
 	}
 	Constants = { MacroConsts = { MAX_CHARACTER_MACROS = 30 } }
-	C_RestrictedActions = { IsAddOnRestrictionActive = function() return false end }
-	C_ActionBar = { GetMultiCastBarIndex = function() return 12 end }
+	C_RestrictedActions = {
+		IsAddOnRestrictionActive = function()
+			return false
+		end,
+	}
+	C_ActionBar = {
+		GetMultiCastBarIndex = function()
+			return 12
+		end,
+	}
 	C_Spell = {
-		GetSpellName = function(id) return "Spell " .. id end,
-		GetSpellLevelLearned = function() return 20 end,
+		GetSpellName = function(id)
+			return "Spell " .. id
+		end,
+		GetSpellLevelLearned = function()
+			return 20
+		end,
 	}
 	C_ChatInfo = {
 		RegisterAddonMessagePrefix = function() end,
-		InChatMessagingLockdown = function() return c.locked == true end,
-		SendAddonMessage = function() c.sent = (c.sent or 0) + 1 return 0 end,
+		InChatMessagingLockdown = function()
+			return c.locked == true
+		end,
+		SendAddonMessage = function()
+			c.sent = (c.sent or 0) + 1
+			return 0
+		end,
 	}
 	C_UnitAuras = {
-		GetAuraDataByIndex = function(unit, index) return (c.auras[unit] or {})[index] end,
+		GetAuraDataByIndex = function(unit, index)
+			return (c.auras[unit] or {})[index]
+		end,
 	}
 	GetActionInfo = function(action)
 		if c.slots[action] then
@@ -48,23 +67,51 @@ function TestProbe:setUp()
 			c.slots[action] = spell
 		end
 	end
-	GetBuildInfo = function() return "1.60.1", "71542" end
-	date = function() return "now" end
+	GetBuildInfo = function()
+		return "1.60.1", "71542"
+	end
+	date = function()
+		return "now"
+	end
 	CopyTable = function(t)
 		local copy = {}
-		for key, value in pairs(t) do copy[key] = value end
+		for key, value in pairs(t) do
+			copy[key] = value
+		end
 		return copy
 	end
-	UnitFullName = function() return "Me", "Realm" end
-	UnitIsUnit = function(a, b) return a == b end
-	GetInstanceInfo = function() return "World", "none" end
-	GetNumSubgroupMembers = function() return 1 end
-	GetMacroIndexByName = function(name) return c.macros[name] and 121 or 0 end
-	GetNumMacros = function() return 0, 0 end
-	CreateMacro = function(name, _, body) c.macros[name] = body return 121 end
-	EditMacro = function(_, _, _, body) c.macros.MootProbe = body:sub(1, 255) return 121 end
-	GetMacroInfo = function() return "MootProbe", 1, c.macros.MootProbe end
-	DeleteMacro = function() c.macros.MootProbe = nil end
+	UnitFullName = function()
+		return "Me", "Realm"
+	end
+	UnitIsUnit = function(a, b)
+		return a == b
+	end
+	GetInstanceInfo = function()
+		return "World", "none"
+	end
+	GetNumSubgroupMembers = function()
+		return 1
+	end
+	GetMacroIndexByName = function(name)
+		return c.macros[name] and 121 or 0
+	end
+	GetNumMacros = function()
+		return 0, 0
+	end
+	CreateMacro = function(name, _, body)
+		c.macros[name] = body
+		return 121
+	end
+	EditMacro = function(_, _, _, body)
+		c.macros.MootProbe = body:sub(1, 255)
+		return 121
+	end
+	GetMacroInfo = function()
+		return "MootProbe", 1, c.macros.MootProbe
+	end
+	DeleteMacro = function()
+		c.macros.MootProbe = nil
+	end
 
 	c:Load("TotemMootProbe", { "tools/Probe/Probe.lua" })
 	c:Fire("ADDON_LOADED", "TotemMootProbe")
@@ -106,7 +153,9 @@ function TestProbe:testCombatEndingMidTestDoesNotSpoilTheResult()
 	self.client:RunTimers()
 	local entry
 	for _, logged in ipairs(TotemMootProbeDB.log) do
-		if logged.test == "call-combat" then entry = logged end
+		if logged.test == "call-combat" then
+			entry = logged
+		end
 	end
 	lu.assertTrue(entry.data.changed)
 	lu.assertEquals(self.client.slots[SLOT], 100)

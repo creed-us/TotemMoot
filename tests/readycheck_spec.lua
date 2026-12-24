@@ -1,4 +1,4 @@
---- Tests the ready check reminder and the red minimap icon.
+--- Tests the ready check reminder, the red minimap icon and its tooltip.
 
 local lu = require("luaunit")
 local shaman = require("shaman")
@@ -65,8 +65,9 @@ function TestReadyCheck:testListsOnlyWhatSomeoneCouldCover()
 	local text = Check(c)
 	lu.assertStrContains(text, encounter.name)
 	lu.assertStrContains(text, "Tremor")
-	lu.assertStrContains(text, "group 1, 2")
-	lu.assertNotStrContains(text, "group 1, 2, 3", "nobody in group 3 could")
+	lu.assertStrContains(text, "Mana Spring Totem: groups 1, 2")
+	lu.assertNotStrContains(text, "3", "nobody in group 3 could")
+	lu.assertStrContains(text, "Tremor Totem: group 1", "the other shaman is needed for Strength of Earth")
 
 	ns.Options.Set("readyCheck", "essentials")
 	lu.assertStrContains(Check(c), "Windfury")
@@ -151,9 +152,98 @@ end
 
 local function TooltipLines()
 	local lines = {}
-	GameTooltip.AddLine = function(_, line) lines[#lines + 1] = line end
+	GameTooltip.AddLine = function(_, line)
+		lines[#lines + 1] = line
+	end
 	TotemMootMinimapButton.scripts.OnEnter(TotemMootMinimapButton)
 	return table.concat(lines, "\n")
+end
+
+--- Returns the lines of the tooltip above the help text, without icons.
+local function MyTotems()
+	local lines = {}
+	local function Add(text)
+		lines[#lines + 1] = (text:gsub("|T.-|t ", ""))
+	end
+	GameTooltip.AddLine = function(_, text)
+		Add(text)
+	end
+	GameTooltip.AddDoubleLine = function(_, left, right)
+		Add(left .. " = " .. right)
+	end
+	TotemMootMinimapButton.scripts.OnEnter(TotemMootMinimapButton)
+	for index, line in ipairs(lines) do
+		if line == " " then
+			return { unpack(lines, 1, index - 1) }
+		end
+	end
+	return {}
+end
+
+function TestReadyCheck:testTheTooltipListsTheShamansTotems()
+	local c, ns = Start()
+	local plan = ns.Group.Live().plan
+	lu.assertEquals(MyTotems(), { "Air = Not Set", "Earth = Not Set", "Water = Not Set", "Fire = Not Set" })
+	ns.Loadout.SetPick("air", "grounding")
+	ns.Loadout.SetPick("water", "manaspring")
+	c.forgotten[5675] = true
+	c:Fire("SPELLS_CHANGED")
+	c:RunTimers()
+	plan:Set("Thrainn Mysticae", "earth", "strength", "Mira Vale", 1)
+	ns.Group.Edit("Thrainn Mysticae", "fire", "searing")
+	c.group[2].rank = 1
+	c:Fire("GROUP_ROSTER_UPDATE")
+	c:RunTimers()
+	lu.assertEquals(MyTotems(), {
+		"Grounding Totem = Your preference",
+		"Strength of Earth Totem = By Mira",
+		"Mana Spring Totem |cff999999(not learned)|r = Your preference",
+		"Searing Totem = By you",
+	})
+	c.forgotten = {}
+	c:Fire("SPELLS_CHANGED")
+	c:RunTimers()
+
+	plan:Set("Thrainn Mysticae", "water", ns.Assignments.OWN_CHOICE, "Mira Vale", 1)
+	ns.Loadout.Move(4, 1)
+	lu.assertEquals(MyTotems()[1], "Searing Totem = By you", "in the player's order")
+	lu.assertEquals(MyTotems()[4], "Mana Spring Totem = Your preference")
+end
+
+function TestReadyCheck:testTheTooltipShowsWhatSomeoneTheyDoNotFollowAskedFor()
+	local c, ns = Start()
+	ns.Loadout.SetPick("air", "grounding")
+	c.group[1].rank, c.group[2].rank = 0, 2
+	c:Fire("GROUP_ROSTER_UPDATE")
+	c:RunTimers()
+	local plan = ns.Group.Live().plan
+	plan:Set("Thrainn Mysticae", "air", "windfury", "Mira Vale", 1)
+	plan:Set("Thrainn Mysticae", "earth", "tremor", "Mira Vale", 1)
+	lu.assertEquals(MyTotems()[1], "Windfury Totem = By Mira")
+	ns.Trust.SetPaused(true)
+	lu.assertEquals(MyTotems(), {
+		"Grounding Totem = Your preference",
+		"      Mira asked for Windfury Totem (not followed)",
+		"Earth = Not Set",
+		"      Mira asked for Tremor Totem (not followed)",
+		"Water = Not Set",
+		"Fire = Not Set",
+		"Assignments are paused.",
+	})
+	ns.Loadout.SetPick("air", "windfury")
+	lu.assertEquals(MyTotems()[1], "Windfury Totem = Your preference")
+	lu.assertEquals(MyTotems()[2], "Earth = Not Set", "they already use the one that was asked for")
+end
+
+function TestReadyCheck:testTheTooltipWithoutAGroupAndForOtherClasses()
+	local _, ns = shaman.Start(function() end)
+	ns.Loadout.SetPick("air", "windfury")
+	lu.assertEquals(MyTotems()[1], "Windfury Totem = Your preference")
+	shaman.Start(function(c)
+		c.class = "WARRIOR"
+	end)
+	lu.assertEquals(MyTotems(), {})
+	lu.assertEquals(TooltipLines(), "Click to open. Right-click for a menu. Drag to move.")
 end
 
 function TestReadyCheck:testTheIconIsRedWhileAMustHaveIsMissing()
@@ -215,6 +305,20 @@ function TestReadyCheck:testTheIconIsRedForWarningsThePlayerCanFix()
 	end
 end
 
+function TestReadyCheck:testARepeatedTremorAloneIsNotAProblem()
+	local c, ns = Start(false)
+	ns.Options.Set("minimapButton", true)
+	ns.Options.Set("readyCheck", "all")
+	ns.Group.Edit("Thrainn Mysticae", "earth", "tremor")
+	ns.Group.Edit("Mira Vale", "earth", "tremor")
+	lu.assertFalse(IsRed(c))
+	lu.assertNotStrContains(TooltipLines(), "warning")
+	ns.Group.Edit("Thrainn Mysticae", "water", "manaspring")
+	ns.Group.Edit("Mira Vale", "water", "manaspring")
+	lu.assertTrue(IsRed(c))
+	lu.assertStrContains(TooltipLines(), "4 warnings on the Moot Board", "the same number as on the board")
+end
+
 function TestReadyCheck:testTheIconIsNotRedOutsideAGroupOrInQueuedGroups()
 	local c, ns = Start(false)
 	ns.Options.Set("minimapButton", true)
@@ -247,7 +351,9 @@ end
 
 function TestReadyCheck:testNothingIsCheckedWhileTheButtonIsOff()
 	local c, ns = Start()
-	ns.Conflicts.Find = function() error("not needed") end
+	ns.Conflicts.Find = function()
+		error("not needed")
+	end
 	ns.Group.NotifyChanged()
 	lu.assertFalse(IsRed(c))
 end

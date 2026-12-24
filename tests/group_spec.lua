@@ -274,8 +274,11 @@ function TestGroup:testHelloCanBeReadByOlderVersions()
 		isSpell[totem.spell] = true
 	end
 	local hello = codec.EncodeHello({
-		known = { windfury = true, strength = true }, follows = false, refused = {},
-		openTo = { guild = true, friends = true }, version = "1.0.0-rc1",
+		known = { windfury = true, strength = true },
+		follows = false,
+		refused = {},
+		openTo = { guild = true, friends = true },
+		version = "1.0.0-rc1",
 	})
 	local spells = {}
 	for number in hello:match("^1H:?(.*)$"):gmatch("%d+") do
@@ -373,8 +376,10 @@ end
 local function RunRandomRaids(canDisconnect, isPatient, check)
 	local names = { "Lead", "Assist", "Sham", "Other", "Watcher" }
 	local totems = {
-		earth = { "strength", "tremor", "stoneskin" }, fire = { "searing", "magma" },
-		water = { "manaspring", "healingstream" }, air = { "windfury", "graceofair", "grounding" },
+		earth = { "strength", "tremor", "stoneskin" },
+		fire = { "searing", "magma" },
+		water = { "manaspring", "healingstream" },
+		air = { "windfury", "graceofair", "grounding" },
 	}
 	local elements = { "earth", "fire", "water", "air" }
 
@@ -389,8 +394,8 @@ local function RunRandomRaids(canDisconnect, isPatient, check)
 		local leader = "Lead"
 		local startedAt = {}
 		local function IsReady(name)
-			return raid.players[name] and not (isPatient and startedAt[name]
-				and raid.clock - startedAt[name] < CATCH_UP)
+			return raid.players[name]
+				and not (isPatient and startedAt[name] and raid.clock - startedAt[name] < CATCH_UP)
 		end
 		for _ = 1, 60 do
 			local who = names[math.random(#names)]
@@ -403,7 +408,7 @@ local function RunRandomRaids(canDisconnect, isPatient, check)
 			elseif action <= 14 then
 				local element = elements[math.random(4)]
 				local choices = totems[element]
-				local pick = math.random(#choices + 2) -- the last two values reset the slot or set Own choice
+				local pick = math.random(#choices + 2) -- the last two values reset the slot or set Own Choice
 				local target = ({ "Assist", "Sham", "Other", "Quiet" })[math.random(4)]
 				if raid:Edit(who, target, element, pick == #choices + 2 and "" or choices[pick]) then
 					edits = edits + 1

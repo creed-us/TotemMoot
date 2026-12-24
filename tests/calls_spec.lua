@@ -24,7 +24,10 @@ end
 function TestCalls:testFillsOnlyTheChosenCallAndOnlyChosenElements()
 	self:Choose(1)
 	lu.assertEquals(self.client.slots, {
-		[EARTH] = STRENGTH, [AIR] = WINDFURY, [FIRE] = 999, [ANCESTORS_EARTH] = TREMOR,
+		[EARTH] = STRENGTH,
+		[AIR] = WINDFURY,
+		[FIRE] = 999,
+		[ANCESTORS_EARTH] = TREMOR,
 	})
 end
 

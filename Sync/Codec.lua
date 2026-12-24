@@ -16,7 +16,7 @@ local _, ns = ...
 --                         row: a shaman's assignments, one part per element
 --
 -- Totems are sent as the spell ID of rank 1, so the addon's own keys can be renamed without
--- breaking older versions. In a row, 0 stands for Own choice and 1 for a slot that was reset.
+-- breaking older versions. In a row, 0 stands for Own Choice and 1 for a slot that was reset.
 --
 -- Versions before 1.0.0-rc1 send no version number. They ignore the parts of a request and a
 -- hello that they don't know, and take every number in a hello for a spell ID. Version numbers
@@ -108,8 +108,7 @@ function Codec.EncodeRow(name, row)
 	for _, element in ipairs(Totems.ELEMENTS) do
 		local cell = row[element]
 		if cell then
-			local part = (":%s,%d,%d,%s"):format(
-				LETTER[element], ChoiceNumber(cell.totem), cell.at, cell.by)
+			local part = (":%s,%d,%d,%s"):format(LETTER[element], ChoiceNumber(cell.totem), cell.at, cell.by)
 			if #message + #part > MAX_BYTES then
 				messages[#messages + 1] = message
 				message = start

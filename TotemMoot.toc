@@ -30,6 +30,7 @@ Sync\Codec.lua
 Sync\Transport.lua
 Sync\Group.lua
 Sync\Preview.lua
+Sync\History.lua
 Output\MacroText.lua
 Output\MacroWriter.lua
 Output\CallWriter.lua
@@ -39,10 +40,12 @@ UI\TrustedList.lua
 UI\Encounters.lua
 UI\FillGaps.lua
 UI\BulkEdit.lua
+UI\Undo.lua
 UI\Board.lua
 UI\MyMacros.lua
 UI\Window.lua
 UI\Attention.lua
 UI\MinimapButton.lua
 UI\ReadyCheck.lua
+UI\Chime.lua
 Core\Addon.lua

@@ -28,17 +28,21 @@ function TestOptions:testThePageHasEveryOption()
 		lu.assertEquals(setting.name, ns.L["OPTION_" .. option])
 		lu.assertEquals(setting:GetValue(), setting.default)
 		if not ns.Options.CHECKLISTS[option] then
-			lu.assertEquals(setting.default, default)
+			lu.assertEquals(setting.default, default, option)
 		end
 		lu.assertTrue(#setting.name <= 28, "the page cuts off longer names: " .. setting.name)
 		lu.assertEquals(setting.tooltip, ns.L["TIP_OPTION_" .. option])
 		lu.assertNotStrContains(setting.tooltip, "TIP_OPTION_")
 	end
-	lu.assertEquals(#page.checkboxes + #page.dropdowns, count)
+	lu.assertEquals(#page.checkboxes + #page.dropdowns + #page.sliders, count)
+	local buttons = {}
+	for _, button in ipairs(page.buttons) do
+		buttons[button.name] = button
+	end
 	for action in pairs(ns.Options.ACTIONS) do
-		local button = page.buttons[2]
-		lu.assertEquals(button.name, ns.L["OPTION_" .. action])
+		local button = buttons[ns.L["OPTION_" .. action]]
 		lu.assertEquals(button.tooltip, ns.L["TIP_OPTION_" .. action])
+		lu.assertNotStrContains(button.tooltip .. button.text, "_")
 		lu.assertTrue(#button.name <= 28)
 	end
 	lu.assertEquals(#page.headings, #ns.Options.SECTIONS)
@@ -47,9 +51,71 @@ function TestOptions:testThePageHasEveryOption()
 	end
 	for _, dropdown in ipairs(page.dropdowns) do
 		for _, entry in ipairs(dropdown.options) do
-			lu.assertNotStrContains(entry.label, "CHOICE_")
+			lu.assertNotStrContains(entry.label, "_")
 		end
 	end
+end
+
+--- The chime's settings are below the option that turns it on, and grayed out while it is off.
+function TestOptions:testTheChimeOnThePage()
+	local _, ns, page = Start()
+	local slider = page.sliders[1]
+	lu.assertEquals(slider.setting.name, "Volume")
+	lu.assertEquals(slider.options.format(50), "50%")
+	local rows, sounds = { slider }, nil
+	for _, list in ipairs({ page.dropdowns, page.buttons }) do
+		for _, row in ipairs(list) do
+			rows[#rows + 1] = row.parent and row or nil
+			sounds = row.setting and row.setting.name == "Sound" and row or sounds
+		end
+	end
+	lu.assertEquals(#rows, 5)
+	for _, isOn in ipairs({ false, true }) do
+		ns.Options.Set("chime", isOn and "both" or "off")
+		for _, row in ipairs(rows) do
+			lu.assertEquals(row.parent.setting.name, "Play a Chime")
+			lu.assertEquals(row.isEnabled(), isOn)
+		end
+	end
+
+	slider.setting:SetValue(34.999999)
+	lu.assertEquals(ns.Options.Get("chimeVolume"), 35)
+	lu.assertEquals(#sounds.options, 15)
+	local labels = {}
+	for index, entry in ipairs(sounds.options) do
+		labels[index] = entry.label
+	end
+	local sorted = { unpack(labels) }
+	table.sort(sorted)
+	lu.assertEquals(labels, sorted)
+	ns.Options.Set("chimeSound", 8960)
+	lu.assertEquals(sounds.build()[16], { value = 8960, label = "Sound ID 8960" }, "a sound the player entered")
+end
+
+function TestOptions:testMenusOpenThePage()
+	local c, ns = Start({ options = { minimapButton = true } })
+	local function Entry()
+		TotemMootMinimapButton.scripts.OnClick(TotemMootMinimapButton, "RightButton")
+		lu.assertEquals(c.menu.options[1].label:match("%a+ Assignments"), "Pause Assignments")
+		return c.menu.options[2]
+	end
+	lu.assertEquals(Entry().label, "Moot Options")
+	Entry().pick()
+	lu.assertEquals(c.openedPage, 7)
+
+	c.openedPage = nil
+	local opened = Entry()
+	c.inCombat = true
+	opened.pick()
+	lu.assertNil(c.openedPage, "combat began while the menu was open")
+	lu.assertFalse(Entry().enabled)
+	c.inCombat = false
+
+	ns.Window.ShowBoard()
+	local gear = TotemMootFrame.tabs[1].panel.options
+	gear:GenerateMenu()
+	gear.options[#gear.options].pick()
+	lu.assertEquals(c.openedPage, 7)
 end
 
 --- Clicks an entry of a checklist on the options page, as the game does it.
@@ -78,15 +144,23 @@ end
 function TestOptions:testTheFollowChecklistOnThePage()
 	local _, ns, page = Start()
 	local option = "followInRaid"
-	lu.assertEquals({ Ticked(page, option) }, { "Leader+Assistants+Trusted", "Leader, Assistants, Trusted" },
-		"by default")
+	lu.assertEquals(
+		{ Ticked(page, option) },
+		{ "Leader+Assistants+Trusted", "Leader, Assistants, Trusted" },
+		"by default"
+	)
 	ClickEntry(page, option, 6)
 	lu.assertEquals({ Ticked(page, option) }, { "Leader+Assistants+Guild Members+Friends+Trusted+All", "All" })
 	ClickEntry(page, option, 2)
-	lu.assertEquals({ Ticked(page, option) },
-		{ "Leader+Guild Members+Friends+Trusted", "Leader, Guild Members, Friends, Trusted" }, "All is cleared too")
-	lu.assertEquals(ns.Options.Get(option),
-		{ leader = true, assistants = false, guild = true, friends = true, trusted = true })
+	lu.assertEquals(
+		{ Ticked(page, option) },
+		{ "Leader+Guild Members+Friends+Trusted", "Leader, Guild Members, Friends, Trusted" },
+		"All is cleared too"
+	)
+	lu.assertEquals(
+		ns.Options.Get(option),
+		{ leader = true, assistants = false, guild = true, friends = true, trusted = true }
+	)
 	ClickEntry(page, option, 2)
 	lu.assertEquals(select(2, Ticked(page, option)), "All", "ticking the last one ticks All")
 	ClickEntry(page, option, 6)
@@ -107,15 +181,44 @@ function TestOptions:testTheFollowChecklistOnThePage()
 	lu.assertEquals(Ticked(page, "followInGroup"), "Leader+Guild Members+Friends+Trusted+All", "no assistants")
 end
 
-function TestOptions:testTheFollowChecklistInTheGearMenu()
-	local _, ns, page = Start()
-	ns.Window.ShowBoard()
-	local gear = TotemMootFrame.tabs[1].panel.options
-	local function Entry(label)
+--- The options that only matter to shamans are on My Macros, the rest on the Moot Board.
+function TestOptions:testEachTabHasItsOwnGearMenu()
+	local _, ns = Start()
+	ns.Window.Open("macros") -- a tab is created when it is first opened
+	ns.Window.Open("board")
+	local function Labels(tab)
+		local gear, labels = TotemMootFrame.tabs[tab].panel.options, {}
 		gear:GenerateMenu()
-		local menu = gear.submenus[ns.L.OPTION_followInRaid]
-		for _, option in ipairs(menu.options) do
-			if option.label == label then return option end
+		for index, option in ipairs(gear.options) do
+			labels[index] = option.label
+		end
+		return gear.titles, labels, gear.submenus
+	end
+	local titles, labels = Labels(1)
+	lu.assertEquals(titles, { "Moot Board", "Encounters", "Window" })
+	lu.assertNotStrContains(table.concat(labels, "|"), "Trusted")
+	lu.assertStrContains(table.concat(labels, "|"), "Fill Recommended")
+
+	local submenus
+	titles, labels, submenus = Labels(2)
+	lu.assertEquals(titles, { "My Assignments" })
+	lu.assertEquals(
+		labels,
+		{ "New Assignment Notification", "Ignore in Battlegrounds", "Trusted Players and Guilds", "Moot Options" }
+	)
+	lu.assertNil(submenus, "the follow checklists have their own dropdowns on this tab")
+end
+
+function TestOptions:testTheFollowChecklistOnMyMacros()
+	local _, ns, page = Start()
+	ns.Window.Open("macros")
+	local dropdown = TotemMootFrame.tabs[2].panel.follow.inRaid
+	local function Entry(label)
+		dropdown:GenerateMenu()
+		for _, option in ipairs(dropdown.options) do
+			if option.label == label then
+				return option
+			end
 		end
 	end
 	Entry("All").pick()
@@ -132,27 +235,64 @@ end
 
 function TestOptions:testTheGearMenuExplainsEachOption()
 	local _, ns = Start()
-	ns.Window.ShowBoard()
-	local gear = TotemMootFrame.tabs[1].panel.options
-	gear:GenerateMenu()
+	ns.Window.Open("macros")
+	ns.Window.Open("board")
 	local shown = {}
-	GameTooltip_SetTitle = function(_, text) shown.title = text end
-	GameTooltip_AddNormalLine = function(_, text) shown.text = text end
-	for _, option in ipairs(gear.options) do
-		option.showTooltip()
-		lu.assertEquals(shown.title, option.label)
-		lu.assertNotStrContains(shown.text, "TIP_OPTION_")
+	GameTooltip_SetTitle = function(_, text)
+		shown.title = text
 	end
-	gear.submenus["Follow in Raids"].options[1].showTooltip()
+	GameTooltip_AddNormalLine = function(_, text)
+		shown.text = text
+	end
+	for tab = 1, 2 do
+		local gear = TotemMootFrame.tabs[tab].panel.options
+		gear:GenerateMenu()
+		for index = 1, #gear.options - 1 do -- the last one opens the options page
+			local option = gear.options[index]
+			option.showTooltip()
+			lu.assertEquals(shown.title, option.label)
+			lu.assertNotStrContains(shown.text, "TIP_OPTION_")
+		end
+	end
+	local follow = TotemMootFrame.tabs[2].panel.follow.inRaid
+	follow:GenerateMenu()
+	follow.options[1].showTooltip()
 	lu.assertEquals(shown, { title = "Follow in Raids", text = ns.L.TIP_OPTION_followInRaid })
 end
 
 function TestOptions:testAChecklistIsSaved()
-	local _, ns = Start(nil, "SHAMAN",
-		{ schema = 2, options = { followInRaid = { leader = false, guild = true } } })
-	lu.assertEquals(ns.Options.Get("followInRaid"),
-		{ leader = false, assistants = true, guild = true, friends = false, trusted = true })
+	local _, ns = Start(nil, "SHAMAN", { schema = 2, options = { followInRaid = { leader = false, guild = true } } })
+	lu.assertEquals(
+		ns.Options.Get("followInRaid"),
+		{ leader = false, assistants = true, guild = true, friends = false, trusted = true }
+	)
 	lu.assertNotIs(ns.Options.Get("followInGroup"), ns.Settings.DEFAULT_CHARACTER_OPTIONS.followInGroup)
+end
+
+--- The checkbox in the Fill Gaps panel keeps the player's last choice after a /reload.
+function TestOptions:testFillRecommendedIsSaved()
+	for _, choice in ipairs({ false, true }) do
+		local _, ns = Start({ schema = 2, options = { fillRecommended = not choice } })
+		ns.Window.ShowBoard()
+		local checkbox = TotemMootFrame.tabs[1].panel.fill.popup.recommended
+		checkbox:SetChecked(choice)
+		checkbox.scripts.OnClick(checkbox)
+
+		local saved = TotemMootDB
+		_, ns = Start(saved)
+		lu.assertIs(ns.Options.Get("fillRecommended"), choice)
+	end
+end
+
+--- Up to 1.0.0-rc1, this wasn't one of the options.
+function TestOptions:testPausedIsKeptFromAnOlderVersion()
+	local _, ns, page =
+		Start(nil, "SHAMAN", { schema = 2, paused = true, options = { followInRaid = { guild = true } } })
+	lu.assertTrue(ns.Trust.IsPaused())
+	lu.assertTrue(ns.Options.Get("followInRaid").guild)
+	lu.assertNil(TotemMootCharDB.paused)
+	page.settings.TOTEMMOOT_PAUSED:SetValue(false)
+	lu.assertFalse(ns.Trust.IsPaused())
 end
 
 --- 1.0.0-beta2 had one checkbox for following the group.
@@ -251,7 +391,9 @@ function TestOptions:testTheButtonStaysWhereAnotherAddonPutsIt()
 	lu.assertNotNil(button.icon)
 
 	local wasX = button.point[4]
-	function Minimap:GetWidth() return 300 end
+	function Minimap:GetWidth()
+		return 300
+	end
 	Minimap.scripts.OnSizeChanged(Minimap)
 	lu.assertNotEquals(button.point[4], wasX, "follows the map while it's ours")
 
@@ -295,8 +437,10 @@ local function ChooseTab(c, label)
 	ClickMinimap("RightButton")
 	local labels = {}
 	for _, option in ipairs(c.menu.options) do
-		if option.label == label then option.pick() end
-		if not option.label:find("Assignments") then
+		if option.label == label then
+			option.pick()
+		end
+		if not option.label:find("Assignments") and option.label ~= "Moot Options" then
 			labels[#labels + 1] = option.label .. (option.selected and "*" or "")
 		end
 	end
@@ -305,7 +449,7 @@ end
 
 function TestOptions:testRightClickChoosesWhichTabTheButtonOpens()
 	local c, ns, page = Start({ options = { minimapButton = true } })
-	lu.assertEquals(ChooseTab(c, "Raid Board"), { "Last Used Tab*", "Raid Board", "My Macros" })
+	lu.assertEquals(ChooseTab(c, "Moot Board"), { "Last Used Tab*", "Moot Board", "My Macros" })
 	lu.assertNil(TotemMootFrame, "choosing doesn't open the window")
 	lu.assertEquals(page.settings.TOTEMMOOT_MINIMAPTAB:GetValue(), "board")
 
@@ -315,7 +459,7 @@ function TestOptions:testRightClickChoosesWhichTabTheButtonOpens()
 	lu.assertFalse(TotemMootFrame:IsVisible())
 
 	page.settings.TOTEMMOOT_MINIMAPTAB:SetValue("macros")
-	lu.assertEquals(ChooseTab(c), { "Last Used Tab", "Raid Board", "My Macros*" })
+	lu.assertEquals(ChooseTab(c), { "Last Used Tab", "Moot Board", "My Macros*" })
 	ClickMinimap("LeftButton")
 	lu.assertEquals(TotemMootFrame.current, 2)
 	ClickMinimap("LeftButton")
@@ -327,9 +471,9 @@ function TestOptions:testRightClickChoosesWhichTabTheButtonOpens()
 	lu.assertEquals(TotemMootFrame.current, 1, "stays where it was")
 end
 
-function TestOptions:testOtherClassesFallBackToTheRaidBoard()
+function TestOptions:testOtherClassesFallBackToTheMootBoard()
 	local c = Start({ options = { minimapButton = true, minimapTab = "macros" } }, "WARRIOR")
-	lu.assertEquals(ChooseTab(c), { "Last Used Tab", "Raid Board", "My Macros (Shamans Only)*" })
+	lu.assertEquals(ChooseTab(c), { "Last Used Tab", "Moot Board", "My Macros (Shamans Only)*" })
 	ClickMinimap("LeftButton")
 	lu.assertTrue(TotemMootFrame:IsVisible())
 	lu.assertEquals(TotemMootFrame.current, 1)

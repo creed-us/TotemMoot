@@ -1,7 +1,11 @@
 local _, ns = ...
 
---- The encounter bar above the raid board. The player selects an encounter, and the bar shows
--- which of its recommended totems are assigned. Clicking a totem assigns it.
+--- The encounter bar above the Moot Board. The player selects an encounter, and the bar shows
+-- which of its recommended totems are assigned. Clicking a totem assigns it. Without an encounter,
+-- the bar shows the basic totems.
+--
+-- The selection changes only when the player picks an encounter, targets or points at a boss the
+-- addon knows, or kills the selected one with that option on. Entering a zone doesn't change it.
 --
 -- If the "totemsByGroup" option is on, group-only totems are shown in the heading of each raid
 -- group instead. The board calls RefreshGroup for each heading.
@@ -16,7 +20,10 @@ local Coverage, Encounters, Group = ns.Coverage, ns.Encounters, ns.Group
 local Roster, Totems, Widgets = ns.Roster, ns.Totems, ns.Widgets
 
 local PICKER_WIDTH, STRIP_HEIGHT = 216, 26
+local ARROW_WIDTH, ARROW_GAP = 26, 4 -- the buttons on either side of the encounter's name
+local CHIPS_LEFT = 2 * (ARROW_WIDTH + ARROW_GAP) + PICKER_WIDTH + 10
 local CHIP_WIDTH, CHIP_GAP, SECTION_GAP = 44, 4, 18
+local SHARED_GAP = 2 -- between totems of the same element in a group's heading
 local LIST_WIDTH, LIST_HEIGHT, LINE_HEIGHT = 300, 330, 20
 
 local STATE_ICON = {
@@ -24,18 +31,14 @@ local STATE_ICON = {
 	partial = "Interface\\RaidFrame\\ReadyCheck-Waiting",
 	missing = "Interface\\RaidFrame\\ReadyCheck-NotReady",
 }
--- Only a missing counter is shown in a strong color.
-local COUNTER_COLOR = {
-	covered = { 0.2, 0.7, 0.2, 0.3 },
-	partial = { 1, 0.7, 0.1, 0.3 },
-	missing = { 0.9, 0.15, 0.1, 0.45 },
-}
-local ALWAYS_COLOR = { 1, 1, 1, 0.08 }
-local GOOD, BAD = { 0.4, 0.9, 0.4 }, { 1, 0.3, 0.2 } -- tooltip text colors
+local NEUTRAL_COLOR = { 1, 1, 1, 0.08 }
+local ASSIGNED_COLOR, UNASSIGNED_COLOR = { 0.3, 0.9, 0.3 }, { 1, 0.15, 0.1 }
+local FLASH_TIME = 1.2 -- seconds
+local GOOD = { 0.4, 0.9, 0.4 } -- tooltip text color
 local AVOID_ICON = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
-local KILLED_ICON = "Interface\\RaidFrame\\ReadyCheck-NotReady"
 
 local strip
+local exampleChoice -- the encounter ID selected in the example raid, or false for none; not saved
 
 local function ShortName(name)
 	return Roster.ShortName(Group.Shown().roster, name)
@@ -43,13 +46,25 @@ end
 
 --- Returns the selected encounter, or nil.
 local function Selected()
-	local id = ns.Settings.account.encounter or (Group.IsPreview() and ns.Preview.ENCOUNTER)
-	return id and Encounters.byId[id]
+	local id = ns.Settings.account.encounter
+	if Group.IsPreview() then
+		if exampleChoice ~= nil then
+			id = exampleChoice
+		else
+			id = id or ns.Preview.ENCOUNTER
+		end
+	end
+	return id and Encounters.byId[id] or nil
 end
 EncounterStrip.Selected = Selected
 
+--- Selects an encounter by its ID, or none if `id` is nil.
 local function Select(id)
-	ns.Settings.account.encounter = id
+	if Group.IsPreview() then
+		exampleChoice = id or false
+	else
+		ns.Settings.account.encounter = id
+	end
 	if strip then
 		strip.popup:Hide()
 	end
@@ -103,7 +118,8 @@ end
 -- have it assigned are included.
 local function IsOffered(chip, shaman)
 	local key = chip.advice.keys[1]
-	return Group.CanEdit(shaman.name) and (not chip.group or shaman.group == chip.group)
+	return Group.CanEdit(shaman.name)
+		and (not chip.group or shaman.group == chip.group)
 		and (not chip.advice.avoid or Group.Shown().plan:Totem(shaman.name, Totems.byKey[key].element) == key)
 end
 
@@ -128,7 +144,8 @@ local function AddShamans(root, chip, key)
 			local current = group.plan:Totem(shaman.name, element)
 			local isOwnChoice = group.plan:Choice(shaman.name, element) == ns.Assignments.OWN_CHOICE
 			local replaces = isOwnChoice and L.OWN_CHOICE
-				or current and current ~= key and Widgets.TotemName(current) or nil
+				or current and current ~= key and Widgets.TotemName(current)
+				or nil
 			local list = replaces and busy or free
 			list[#list + 1] = { shaman = shaman, replaces = replaces }
 		end
@@ -185,8 +202,24 @@ local function Reason(advice)
 	return text:format(table.concat(spells, ", "))
 end
 
+--- Returns the background color of a chip. Only problems have a color. A missing basic totem is red. A
+-- missing counter is orange, also if only some raid groups lack it, and so is an assigned totem that
+-- should be avoided. A missing Mana Spring has no color, because it is neither a basic totem nor a
+-- counter.
+local function ChipColor(advice, state)
+	if advice.avoid then
+		return state == "missing" and NEUTRAL_COLOR or Widgets.PROBLEM_COLOR.medium
+	elseif state == "covered" then
+		return NEUTRAL_COLOR
+	elseif advice.isEssential then
+		return Widgets.PROBLEM_COLOR.high
+	end
+	return advice.spells and Widgets.PROBLEM_COLOR.medium or NEUTRAL_COLOR
+end
+
 local function BuildChipTooltip(chip)
 	local advice, coverage = chip.advice, chip.coverage
+	local bad = Widgets.PROBLEM_TEXT_COLOR[advice.isEssential and "high" or "medium"]
 	local names = {}
 	for index, key in ipairs(advice.keys) do
 		names[index] = Widgets.TotemName(key)
@@ -197,15 +230,30 @@ local function BuildChipTooltip(chip)
 	-- A totem to avoid is in order when nobody has it assigned.
 	if coverage.state == "missing" then
 		local text = chip.group and L.COVERAGE_group:format(chip.group) or L.COVERAGE_missing
-		GameTooltip:AddLine(text, unpack(advice.avoid and GOOD or BAD))
+		GameTooltip:AddLine(text, unpack(advice.avoid and GOOD or bad))
 	end
-	local red, green, blue = unpack(advice.avoid and BAD or GOOD)
+	local red, green, blue = unpack(advice.avoid and bad or GOOD)
 	for _, entry in ipairs(coverage.by) do
-		GameTooltip:AddDoubleLine(ShortName(entry.shaman.name), L.GROUP:format(entry.shaman.group),
-			red, green, blue, 0.8, 0.8, 0.8)
+		GameTooltip:AddDoubleLine(
+			ShortName(entry.shaman.name),
+			L.GROUP:format(entry.shaman.group),
+			red,
+			green,
+			blue,
+			0.8,
+			0.8,
+			0.8
+		)
 	end
 	if coverage.state == "partial" and not advice.avoid then
-		GameTooltip:AddLine(L.COVERAGE_partial:format(table.concat(coverage.open, ", ")), 1, 0.7, 0.1, true)
+		local badRed, badGreen, badBlue = unpack(bad)
+		GameTooltip:AddLine(
+			L.COVERAGE_partial:format(Widgets.GroupList(coverage.open)),
+			badRed,
+			badGreen,
+			badBlue,
+			true
+		)
 	end
 	if CanClick(chip) then
 		GameTooltip:AddLine(advice.avoid and L.TIP_REMOVE or L.TIP_ASSIGN, 0.4, 0.9, 0.4)
@@ -218,10 +266,23 @@ local function NewChip(parent)
 	chip.background:SetAllPoints()
 	chip.icon = chip:CreateTexture(nil, "ARTWORK")
 	chip.icon:SetSize(20, 20)
-	chip.icon:SetPoint("LEFT", 3, 0)
 	chip.mark = chip:CreateTexture(nil, "ARTWORK")
 	chip.mark:SetSize(15, 15)
-	chip.mark:SetPoint("RIGHT", -3, 0)
+
+	-- Shown for a moment when the totem has been assigned or unassigned.
+	chip.glow = chip:CreateTexture(nil, "BORDER")
+	chip.glow:SetAllPoints()
+	chip.glow:SetAlpha(0)
+	chip.flash = chip.glow:CreateAnimationGroup()
+	local fade = chip.flash:CreateAnimation("Alpha")
+	fade:SetFromAlpha(0.7)
+	fade:SetToAlpha(0)
+	fade:SetDuration(FLASH_TIME)
+	chip:SetScript("OnHide", function(self)
+		self.flash:Stop()
+		self.shows = nil -- changes made while the chip is hidden don't make it flash
+	end)
+
 	chip.label = chip:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	chip.label:SetPoint("LEFT", 27, 0)
 	chip.label:SetPoint("RIGHT", chip.mark, "LEFT", -2, 0)
@@ -237,8 +298,33 @@ local function NewChip(parent)
 	return chip
 end
 
---- Updates a chip. `group` is the raid group it stands for, or nil for the whole raid.
-local function RefreshChip(chip, advice, group)
+--- Makes a chip flash if the number of shamans assigned its totem has changed since the last update:
+-- green if it went up, unless the totem was already covered, and red if it went down, unless the
+-- totem is still covered.
+local function FlashIfChanged(chip)
+	local encounter, coverage = Selected(), chip.coverage
+	local shows = ("%s;%s;%s;%s"):format(
+		encounter and encounter.id or 0,
+		tostring(chip.group),
+		tostring(Group.IsPreview()),
+		chip.advice.keys[1]
+	)
+	local count, isCovered = #coverage.by, coverage.state == "covered"
+	if chip.shows == shows and not chip.advice.avoid then
+		local color = count > chip.count and not chip.wasCovered and ASSIGNED_COLOR
+			or count < chip.count and not isCovered and UNASSIGNED_COLOR
+		if color then
+			chip.glow:SetColorTexture(unpack(color))
+			chip.flash:Stop()
+			chip.flash:Play()
+		end
+	end
+	chip.shows, chip.wasCovered, chip.count = shows, isCovered, count
+end
+
+--- Updates a chip. `group` is the raid group it stands for, or nil for the whole raid. The totem's
+-- name is shown if `hasLabel` is true.
+local function RefreshChip(chip, advice, group, hasLabel)
 	local shown = Group.Shown()
 	chip.advice, chip.group = advice, group
 	chip.coverage = Coverage.Check(advice.keys, shown.roster, shown.plan, shown.known)
@@ -252,21 +338,24 @@ local function RefreshChip(chip, advice, group)
 
 	chip.icon:SetTexture(ns.Spells.Icon(key) or Widgets.EMPTY_ICON)
 	chip.icon:SetDesaturated(state == "missing")
-	chip.label:SetText(group and Widgets.TotemName(key) or "")
-	local color = advice.spells and COUNTER_COLOR[state] or ALWAYS_COLOR
-	if advice.avoid then
-		chip.mark:SetTexture(AVOID_ICON)
-		color = state == "missing" and ALWAYS_COLOR or COUNTER_COLOR.missing
-	else
-		chip.mark:SetTexture(STATE_ICON[state])
-	end
-	chip.background:SetColorTexture(unpack(color))
+	chip.label:SetText(hasLabel and Widgets.TotemName(key) or "")
+	chip.mark:SetTexture(advice.avoid and AVOID_ICON or STATE_ICON[state])
+	chip.background:SetColorTexture(unpack(ChipColor(advice, state)))
 	chip:Show()
+	FlashIfChanged(chip)
 end
 
 local function GetChip(parent, index)
 	parent.chips[index] = parent.chips[index] or NewChip(parent)
 	return parent.chips[index]
+end
+
+local function PlaceChip(chip, x, width, height)
+	local margin = width < CHIP_WIDTH and 1 or 3 -- three chips in one column are only just wide enough
+	chip:SetSize(width, height)
+	chip:SetPoint("LEFT", x, 0)
+	chip.icon:SetPoint("LEFT", margin, 0)
+	chip.mark:SetPoint("RIGHT", -margin, 0)
 end
 
 local function HideChipsAfter(parent, count)
@@ -277,8 +366,9 @@ end
 
 local function RefreshChips(encounter)
 	local perGroup = #EncounterStrip.PerGroup() > 0
-	local count, x, previous = 0, PICKER_WIDTH + 12, nil
-	for _, advice in ipairs(encounter and Encounters.Advice(encounter) or {}) do
+	local count, x, previous = 0, CHIPS_LEFT, nil
+	local isEmpty = not encounter and #Group.Shown().roster.shamans == 0
+	for _, advice in ipairs(isEmpty and {} or Encounters.Advice(encounter)) do
 		if not (perGroup and Encounters.IsPerGroup(advice)) then
 			count = count + 1
 			-- Leave a gap between the general recommendations, the counters and the totems to
@@ -288,8 +378,7 @@ local function RefreshChips(encounter)
 			end
 			previous = advice
 			local chip = GetChip(strip, count)
-			chip:SetSize(CHIP_WIDTH, STRIP_HEIGHT)
-			chip:SetPoint("LEFT", x, 0)
+			PlaceChip(chip, x, CHIP_WIDTH, STRIP_HEIGHT)
 			RefreshChip(chip, advice)
 			x = x + CHIP_WIDTH + CHIP_GAP
 		end
@@ -297,17 +386,30 @@ local function RefreshChips(encounter)
 	HideChipsAfter(strip, count)
 end
 
---- Shows the group-only totems in a raid group's heading. `heading` is a frame with a `chips`
--- table. The chips start at `left` and share `width`.
-function EncounterStrip.RefreshGroup(heading, group, list, left, width)
-	local chipWidth = math.floor(width / math.max(#list, 3))
-	for index, advice in ipairs(list) do
-		local chip = GetChip(heading, index)
-		chip:SetSize(chipWidth - CHIP_GAP, STRIP_HEIGHT - 4)
-		chip:SetPoint("LEFT", left + (index - 1) * chipWidth, 0)
-		RefreshChip(chip, advice, group)
+--- Shows the group-only totems in a raid group's heading, each above the column of its element.
+-- `heading` is a frame with a `chips` table. The columns start at `left`. Totems of the same element
+-- share a column and are shown without their names.
+function EncounterStrip.RefreshGroup(heading, group, list, left, columnWidth)
+	local byElement = {}
+	for _, advice in ipairs(list) do
+		local element = Totems.byKey[advice.keys[1]].element
+		byElement[element] = byElement[element] or {}
+		table.insert(byElement[element], advice)
 	end
-	HideChipsAfter(heading, #list)
+
+	local count = 0
+	for column, element in ipairs(Totems.ELEMENTS) do
+		local sharing = byElement[element] or {}
+		local width = math.floor((columnWidth - CHIP_GAP - (#sharing - 1) * SHARED_GAP) / math.max(#sharing, 1))
+		for index, advice in ipairs(sharing) do
+			count = count + 1
+			local chip = GetChip(heading, count)
+			local x = left + (column - 1) * columnWidth + (index - 1) * (width + SHARED_GAP)
+			PlaceChip(chip, x, width, STRIP_HEIGHT - 4)
+			RefreshChip(chip, advice, group, #sharing == 1)
+		end
+	end
+	HideChipsAfter(heading, count)
 end
 
 -------------------------------------------------------------------------------
@@ -317,23 +419,22 @@ end
 local function NewLine(parent)
 	local line = CreateFrame("Button", nil, parent)
 	line:SetSize(LIST_WIDTH - 44, LINE_HEIGHT)
-	line.killed = line:CreateTexture(nil, "ARTWORK")
-	line.killed:SetSize(12, 12)
-	line.killed:SetPoint("LEFT", 2, 0)
-	line.killed:SetTexture(KILLED_ICON)
 	line.label = line:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-	line.label:SetPoint("LEFT", 17, 0)
+	line.label:SetPoint("LEFT", 12, 0)
 	line.label:SetJustifyH("LEFT")
 	line.label:SetWordWrap(false)
 	line.icons = line:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	line.icons:SetPoint("RIGHT", -4, 0)
 	line.label:SetPoint("RIGHT", line.icons, "LEFT", -4, 0)
+	line.strike = line:CreateTexture(nil, "OVERLAY") -- drawn through the name of a boss that was killed
+	line.strike:SetHeight(1)
+	line.strike:SetPoint("LEFT", line.label, -1, 0)
 	line:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD")
 	line:SetScript("OnClick", function(self)
 		Select(self.id)
 	end)
 	line:SetScript("OnEnter", function(self)
-		if self.killed:IsShown() then
+		if self.strike:IsShown() then
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:SetText(L.ENCOUNTER_KILLED)
 			GameTooltip:Show()
@@ -371,18 +472,21 @@ local function KilledThisReset()
 	return killed
 end
 
---- Sets the color and icon of a line. `killed` is true if the boss has been killed this reset.
+--- Sets the color of a line and crosses out a boss that has been killed this reset. `killed` is the
+-- result of KilledThisReset.
 local function MarkLine(line, killed)
 	local isKilled = killed[line.id] or false
 	local selected = Selected()
-	line.killed:SetShown(isKilled)
-	if selected and selected.id == line.id then
-		line.label:SetTextColor(1, 0.82, 0)
+	local red, green, blue = 1, 1, 1
+	if (selected and selected.id) == line.id then
+		red, green, blue = 1, 0.82, 0
 	elseif isKilled then
-		line.label:SetTextColor(0.5, 0.5, 0.5)
-	else
-		line.label:SetTextColor(1, 1, 1)
+		red, green, blue = 0.5, 0.5, 0.5
 	end
+	line.label:SetTextColor(red, green, blue)
+	line.strike:SetColorTexture(red, green, blue)
+	line.strike:SetWidth(line.label:GetStringWidth() + 2)
+	line.strike:SetShown(isKilled)
 end
 
 --- Returns the instance ID of the player's current zone, or nil.
@@ -551,7 +655,7 @@ local function CreatePopup()
 	popup:SetScript("OnEvent", function(self, event)
 		if event == "UPDATE_INSTANCE_INFO" then
 			local killed = KilledThisReset()
-			for index = 1, self.count do -- update only the icons and colors; the highlighted line stays
+			for index = 1, self.count do -- update only the marks and colors; the highlighted line stays
 				MarkLine(self.list.lines[index], killed)
 			end
 		elseif not self:IsMouseOver() and not strip.picker:IsMouseOver() then
@@ -565,10 +669,39 @@ end
 -- Encounter bar
 -------------------------------------------------------------------------------
 
+--- Updates the arrow buttons. They go through the entries of the encounter list in the same order,
+-- starting with no encounter.
+local function RefreshArrows()
+	local here, selected = CurrentZone(), Selected()
+	local ids, position = { false }, 1 -- false stands for no encounter
+	for _, zone in ipairs(Encounters.ZonesFrom(here and here.instance)) do
+		for _, encounter in ipairs(zone.encounters) do
+			ids[#ids + 1] = encounter.id
+			if encounter == selected then
+				position = #ids
+			end
+		end
+	end
+	strip.back.id, strip.forward.id = ids[position - 1], ids[position + 1]
+	strip.back:SetEnabled(strip.back.id ~= nil)
+	strip.forward:SetEnabled(strip.forward.id ~= nil)
+end
+
 local function Refresh()
 	local encounter = Selected()
 	strip.picker:SetText(encounter and encounter.name or L.ENCOUNTER_PICK)
+	RefreshArrows()
 	RefreshChips(encounter)
+end
+
+--- Creates an arrow button from one of the templates that the game's dropdowns use.
+local function NewArrow(template)
+	local arrow = CreateFrame("Button", nil, strip, template)
+	arrow:SetScript("OnClick", function(self)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		Select(self.id or nil)
+	end)
+	return arrow
 end
 
 function EncounterStrip.Create(parent, x, y, width)
@@ -580,11 +713,18 @@ function EncounterStrip.Create(parent, x, y, width)
 
 	strip.picker = CreateFrame("Button", nil, strip, "UIPanelButtonTemplate")
 	strip.picker:SetSize(PICKER_WIDTH, 24)
-	strip.picker:SetPoint("LEFT")
+	strip.picker:SetPoint("LEFT", ARROW_WIDTH + ARROW_GAP, 0)
 	strip.picker:SetScript("OnClick", function()
 		strip.popup:SetShown(not strip.popup:IsShown())
 	end)
 	strip.popup = CreatePopup()
+
+	strip.back = NewArrow("SteppersDecrementButtonTemplate")
+	strip.back:SetPoint("RIGHT", strip.picker, "LEFT", -ARROW_GAP, 0)
+	strip.forward = NewArrow("SteppersIncrementButtonTemplate")
+	strip.forward:SetPoint("LEFT", strip.picker, "RIGHT", ARROW_GAP, 0)
+	strip:RegisterEvent("PLAYER_ENTERING_WORLD") -- the list starts with the current zone
+	strip:SetScript("OnEvent", RefreshArrows)
 	return strip
 end
 
@@ -601,7 +741,7 @@ end
 
 --- When the selected boss dies, selects the next one in the zone that is still alive.
 local function OnEncounterEnd(_, id, _, _, _, success)
-	if success ~= 1 or id ~= ns.Settings.account.encounter then
+	if success ~= 1 or Group.IsPreview() or id ~= ns.Settings.account.encounter then
 		return
 	end
 	local killed = KilledThisReset()

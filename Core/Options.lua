@@ -1,28 +1,73 @@
 local _, ns = ...
 
 --- Display options. Most are stored per account, and those in Settings.DEFAULT_CHARACTER_OPTIONS
--- per character. The gear menu on the raid board and the Totem Moot page under Options > AddOns
--- are both built from Options.SECTIONS.
+-- per character. The Totem Moot page under Options > AddOns and the gear menus on the two tabs are
+-- built from Options.SECTIONS.
 --
 -- To add an option, give it a default in Core/Settings.lua, add it to a section, and add its
 -- label and tooltip to Locales as OPTION_<name> and TIP_OPTION_<name>. It becomes a checkbox
--- unless it is also listed in Options.CHOICES, Options.CHECKLISTS or Options.ACTIONS.
+-- unless it is also listed in Options.CHOICES, Options.CHECKLISTS, Options.SLIDERS or
+-- Options.ACTIONS.
 
 local L = ns.L
 
 local Options = {}
 ns.Options = Options
 
---- Each section needs a heading in Locales, SECTION_<name>.
+--- Each section needs a heading in Locales, SECTION_<name>. `tab` is the tab whose gear menu has the
+-- section, or nil if it is only on the options page, which has all of them. If a section has a
+-- `parent`, its other options are indented below that one, and grayed out while it is off.
 Options.SECTIONS = {
-	{ name = "board", "groupByEffect", "hideUnlearned", "totemsByGroup", "shiftOwnChoice" },
-	{ name = "encounters", "selectHovered", "selectNext", "readyCheck" },
-	{ name = "assignments", "announceChanges", "ignoreQueued", "followInRaid", "followInGroup", "trustedList" },
-	{ name = "window", "rememberPosition", "minimapButton", "minimapTab" },
+	{ name = "board", tab = "board", "groupByEffect", "hideUnlearned", "totemsByGroup", "shiftOwnChoice" },
+	{ name = "encounters", tab = "board", "selectHovered", "selectNext", "fillRecommended", "readyCheck" },
+	{
+		name = "assignments",
+		tab = "macros",
+		"announceChanges",
+		"ignoreQueued",
+		"paused",
+		"followInRaid",
+		"followInGroup",
+		"trustedList",
+	},
+	{
+		name = "chime",
+		parent = "chime",
+		"chime",
+		"chimeSound",
+		"chimeSoundID",
+		"chimeVolume",
+		"chimeChannel",
+		"chimeTest",
+	},
+	{ name = "window", tab = "board", "rememberPosition", "minimapButton", "minimapTab" },
 }
+
+--- Options that aren't in a gear menu, because the tab itself has a control for them.
+local ON_TAB = { paused = true, followInRaid = true, followInGroup = true }
 
 --- [option] = the values to choose from. Each value needs a label in Locales, CHOICE_<value>.
 Options.CHOICES = {
+	chime = { "off", "ready", "broken", "both" },
+	chimeChannel = { "Master", "SFX", "Music", "Ambience", "Dialog" }, -- the game's names
+	-- Sound kit IDs, sorted by label. The player can also enter another ID.
+	chimeSound = {
+		5274,
+		316493,
+		353392,
+		353387,
+		316712,
+		316447,
+		353405,
+		316736,
+		3175,
+		8959,
+		316779,
+		353423,
+		353426,
+		3081,
+		353428,
+	},
 	minimapTab = { "last", "board", "macros" },
 	readyCheck = { "off", "essentials", "all" },
 }
@@ -34,9 +79,26 @@ Options.CHECKLISTS = {
 	followInGroup = { "leader", "guild", "friends", "trusted" }, -- only raids have assistants
 }
 
---- Entries that open something and have no value: { buttonText, open() }. The text is for the
+--- [option] = the range of a slider, in percent.
+Options.SLIDERS = {
+	chimeVolume = { min = 5, max = 100, step = 5 },
+}
+
+--- Entries that do something and have no value: { buttonText, open() }. The text is for the
 -- button on the options page.
 Options.ACTIONS = {
+	chimeSoundID = {
+		buttonText = L.CHIME_ENTER,
+		open = function()
+			ns.Chime.AskForSound()
+		end,
+	},
+	chimeTest = {
+		buttonText = L.CHIME_PLAY,
+		open = function()
+			ns.Chime.Play()
+		end,
+	},
 	trustedList = {
 		buttonText = L.TRUSTED_EDIT,
 		open = function()
@@ -48,6 +110,7 @@ local EVERYONE = "everyone"
 
 local listeners = {} -- [option] = function(value)
 local gameSettings = {} -- [option] = the game's setting object for that row of the options page
+local pageID -- the game's number for the options page
 
 local function Saved(option)
 	local isPerCharacter = ns.Settings.DEFAULT_CHARACTER_OPTIONS[option] ~= nil
@@ -72,7 +135,7 @@ function Options.Set(option, value)
 	end
 end
 
---- Calls `listener(value)` when the option is set, from either menu.
+--- Calls `listener(value)` when the option is set, from a menu or the options page.
 function Options.OnChange(option, listener)
 	listeners[option] = listener
 end
@@ -82,6 +145,8 @@ end
 function Options.ChoiceLabel(value)
 	if value == "macros" and not ns.isShaman then
 		return L.CHOICE_macros_other
+	elseif type(value) == "number" and not tContains(Options.CHOICES.chimeSound, value) then
+		return L.CHOICE_SOUND_ID:format(value)
 	end
 	return L["CHOICE_" .. value]
 end
@@ -143,7 +208,7 @@ function Options.ChecklistText(option)
 end
 
 -------------------------------------------------------------------------------
--- The gear menu
+-- The gear menus
 -------------------------------------------------------------------------------
 
 local function AddTooltip(element, option)
@@ -156,22 +221,28 @@ end
 --- Adds a radio button to a menu for each value of an option.
 function Options.AddChoices(root, option)
 	for _, value in ipairs(Options.CHOICES[option]) do
-		AddTooltip(root:CreateRadio(Options.ChoiceLabel(value), function(choice)
-			return Options.Get(option) == choice
-		end, function(choice)
-			Options.Set(option, choice)
-		end, value), option)
+		AddTooltip(
+			root:CreateRadio(Options.ChoiceLabel(value), function(choice)
+				return Options.Get(option) == choice
+			end, function(choice)
+				Options.Set(option, choice)
+			end, value),
+			option
+		)
 	end
 end
 
 --- Adds a checkbox to a menu for each entry of a checklist.
 function Options.AddChecklist(root, option)
 	for _, entry in ipairs(Entries(option)) do
-		AddTooltip(root:CreateCheckbox(Options.ChoiceLabel(entry), function()
-			return Options.IsTicked(option, entry)
-		end, function()
-			Options.Set(option, Switched(option, entry))
-		end), option)
+		AddTooltip(
+			root:CreateCheckbox(Options.ChoiceLabel(entry), function()
+				return Options.IsTicked(option, entry)
+			end, function()
+				Options.Set(option, Switched(option, entry))
+			end),
+			option
+		)
 	end
 end
 
@@ -180,27 +251,52 @@ local function AddToMenu(root, option)
 	local label = L["OPTION_" .. option]
 	if Options.CHOICES[option] then
 		Options.AddChoices(root:CreateButton(label), option)
-	elseif Options.CHECKLISTS[option] then
-		Options.AddChecklist(root:CreateButton(label), option)
 	elseif Options.ACTIONS[option] then
 		AddTooltip(root:CreateButton(label, Options.ACTIONS[option].open), option)
 	else
-		AddTooltip(root:CreateCheckbox(label, function()
-			return Options.Get(option)
-		end, function()
-			Options.Set(option, not Options.Get(option))
-		end), option)
+		AddTooltip(
+			root:CreateCheckbox(label, function()
+				return Options.Get(option)
+			end, function()
+				Options.Set(option, not Options.Get(option))
+			end),
+			option
+		)
 	end
 end
 
---- Adds all options to a menu, under the headings of their sections.
-function Options.FillMenu(root)
+--- Opens the Totem Moot page in the game's options. The game doesn't allow this in combat.
+function Options.Open()
+	if not InCombatLockdown() then
+		Settings.OpenToCategory(pageID)
+	end
+end
+
+--- Adds an entry to a menu that opens the options page.
+function Options.AddPageButton(root)
+	local button = root:CreateButton(L.OPTIONS_PAGE, Options.Open)
+	if InCombatLockdown() then
+		button:SetEnabled(false)
+		button:SetTooltip(function(tooltip)
+			GameTooltip_SetTitle(tooltip, L.OPTIONS_COMBAT)
+		end)
+	end
+end
+
+--- Fills the gear menu of a tab with its sections and a link to the options page.
+function Options.FillMenu(root, tab)
 	for _, section in ipairs(Options.SECTIONS) do
-		root:CreateTitle(L["SECTION_" .. section.name])
-		for _, option in ipairs(section) do
-			AddToMenu(root, option)
+		if section.tab == tab then
+			root:CreateTitle(L["SECTION_" .. section.name])
+			for _, option in ipairs(section) do
+				if not ON_TAB[option] then
+					AddToMenu(root, option)
+				end
+			end
 		end
 	end
+	root:CreateDivider()
+	Options.AddPageButton(root)
 end
 
 -------------------------------------------------------------------------------
@@ -246,8 +342,15 @@ local function NumberToChecklist(option, number)
 end
 
 local function Register(category, option, varType, default, get, set)
-	local setting = Settings.RegisterProxySetting(category, "TOTEMMOOT_" .. option:upper(), varType,
-		L["OPTION_" .. option], default, get, set)
+	local setting = Settings.RegisterProxySetting(
+		category,
+		"TOTEMMOOT_" .. option:upper(),
+		varType,
+		L["OPTION_" .. option],
+		default,
+		get,
+		set
+	)
 	gameSettings[option] = setting
 	return setting, L["TIP_OPTION_" .. option]
 end
@@ -269,51 +372,89 @@ local function AddChecklistToPage(category, option)
 	dropdown.getSelectionTextFunc = function()
 		return Options.ChecklistText(option)
 	end
+	return dropdown
 end
 
+--- Creates the game's slider for a setting in percent.
+local function CreateSlider(category, setting, range, tip)
+	local options = Settings.CreateSliderOptions(range.min, range.max, range.step)
+	options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(value)
+		return L.PERCENT:format(value)
+	end)
+	return Settings.CreateSlider(category, setting, options, tip)
+end
+
+--- Creates the game's dropdown for an option with choices. If the player has entered a value that
+-- isn't one of the choices, it is listed at the end.
+local function CreateDropdown(category, setting, option, tip)
+	return Settings.CreateDropdown(category, setting, function()
+		local container = Settings.CreateControlTextContainer()
+		for _, value in ipairs(Options.CHOICES[option]) do
+			container:Add(value, Options.ChoiceLabel(value))
+		end
+		local current = Options.Get(option)
+		if not tContains(Options.CHOICES[option], current) then
+			container:Add(current, Options.ChoiceLabel(current))
+		end
+		return container:GetData()
+	end, tip)
+end
+
+--- Adds a row to the options page and returns the game's object for it.
 local function AddToPage(category, layout, option)
-	local action = Options.ACTIONS[option]
+	local action, slider = Options.ACTIONS[option], Options.SLIDERS[option]
 	if action then
-		layout:AddInitializer(CreateSettingsButtonInitializer(L["OPTION_" .. option], action.buttonText,
-			action.open, L["TIP_OPTION_" .. option], true))
-		return
+		local row = CreateSettingsButtonInitializer(
+			L["OPTION_" .. option],
+			action.buttonText,
+			action.open,
+			L["TIP_OPTION_" .. option],
+			true
+		)
+		layout:AddInitializer(row)
+		return row
 	elseif Options.CHECKLISTS[option] then
-		AddChecklistToPage(category, option)
-		return
+		return AddChecklistToPage(category, option)
 	end
-	local choices = Options.CHOICES[option]
-	local setting, tip = Register(category, option,
-		choices and Settings.VarType.String or Settings.VarType.Boolean,
-		ns.Settings.DEFAULT_OPTIONS[option], function()
-			return Options.Get(option)
-		end, function(value)
-			Store(option, value)
-		end)
-	if choices then
-		Settings.CreateDropdown(category, setting, function()
-			local container = Settings.CreateControlTextContainer()
-			for _, value in ipairs(choices) do
-				container:Add(value, Options.ChoiceLabel(value))
-			end
-			return container:GetData()
-		end, tip)
-	else
-		Settings.CreateCheckbox(category, setting, tip)
+	local default = ns.Settings.DEFAULT_OPTIONS[option]
+	if default == nil then
+		default = ns.Settings.DEFAULT_CHARACTER_OPTIONS[option]
 	end
+	local setting, tip = Register(category, option, type(default), default, function()
+		return Options.Get(option)
+	end, function(value)
+		Store(option, slider and math.floor(value + 0.5) or value)
+	end)
+	if slider then
+		return CreateSlider(category, setting, slider, tip)
+	elseif Options.CHOICES[option] then
+		return CreateDropdown(category, setting, option, tip)
+	end
+	return Settings.CreateCheckbox(category, setting, tip)
 end
 
 --- Adds the Totem Moot page to the game's options. Call once, after the saved variables have
 -- loaded.
 function Options.Register()
 	local category, layout = Settings.RegisterVerticalLayoutCategory(L.WINDOW_TITLE)
-	layout:AddInitializer(CreateSettingsButtonInitializer(
-		L.OPTIONS_WINDOW, L.OPTIONS_WINDOW_BUTTON, OpenWindow, nil, true))
+	layout:AddInitializer(
+		CreateSettingsButtonInitializer(L.OPTIONS_WINDOW, L.OPTIONS_WINDOW_BUTTON, OpenWindow, nil, true)
+	)
 
 	for _, section in ipairs(Options.SECTIONS) do
 		layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L["SECTION_" .. section.name]))
+		local parentRow
 		for _, option in ipairs(section) do
-			AddToPage(category, layout, option)
+			local row = AddToPage(category, layout, option)
+			if option == section.parent then
+				parentRow = row
+			elseif parentRow then
+				row:SetParentInitializer(parentRow, function()
+					return Options.Get(section.parent) ~= "off"
+				end)
+			end
 		end
 	end
 	Settings.RegisterAddOnCategory(category)
+	pageID = category:GetID()
 end

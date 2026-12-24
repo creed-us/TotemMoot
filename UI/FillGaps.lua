@@ -1,41 +1,61 @@
 local _, ns = ...
 
---- The Fill gaps button and the panel with its suggested changes. Changes are made only when the
--- player clicks Accept.
+--- The Fill Gaps button and the panel with its suggested changes. Changes are made only when the
+-- player clicks Accept. Shamans who don't follow the player's assignments are left out. The player can
+-- still assign totems to them on the board.
 
 local FillGaps = {}
 ns.FillGaps = FillGaps
 
 local L = ns.L
-local EncounterStrip, Group, Widgets = ns.EncounterStrip, ns.Group, ns.Widgets
+local EncounterStrip, Group, Options, Widgets = ns.EncounterStrip, ns.Group, ns.Options, ns.Widgets
 
 local WIDTH, HEIGHT, LINE_HEIGHT = 480, 320, 20
 local NAME_WIDTH = 150
+local LABEL_WIDTH = 120 -- of the checkbox at the bottom
 local RECHECK_DELAY = 1 -- seconds for which Accept is disabled after the suggestions change by themselves
 
 local button, popup
 
---- Returns the suggested changes, the needs that can't be met, and a string that identifies this
--- combination. The string is used to detect when the suggestions change.
-local function Suggest()
+--- Returns { changes, unmet, leftOut, summary }. If `essentialsOnly` is true, only the basic totems are
+-- filled.
+--   changes  the suggested changes
+--   unmet    the needs that can't be met
+--   leftOut  the names of the shamans who were left out
+--   summary  a string that identifies this combination, to detect when the suggestions change
+local function Suggest(essentialsOnly)
 	local group = Group.Shown()
 	local encounter = EncounterStrip.Selected()
-	local changes, unmet = ns.Suggest.Fill(encounter, group.roster, group.plan, group.known,
-		Group.CanEdit, function(name)
-			return (Group.IgnoresAssignments(name, group.roster.me))
-		end)
-	local parts = { encounter.id, tostring(Group.IsPreview()) }
+	local function IsLeftOut(name)
+		return Group.CanEdit(name) and Group.IgnoresAssignments(name, group.roster.me)
+	end
+	local changes, unmet = ns.Suggest.Fill(encounter, group.roster, group.plan, group.known, function(name)
+		return Group.CanEdit(name) and not IsLeftOut(name)
+	end, essentialsOnly)
+
+	local leftOut = {}
+	for _, shaman in ipairs(group.roster.shamans) do
+		if shaman.online and IsLeftOut(shaman.name) then
+			leftOut[#leftOut + 1] = shaman.name
+		end
+	end
+	local parts = { encounter and encounter.id or 0, tostring(Group.IsPreview()) }
 	for _, change in ipairs(changes) do
 		parts[#parts + 1] = ("%s:%s:%s:%s"):format(
-			change.shaman.name, change.element, change.from or "", change.to or "")
+			change.shaman.name,
+			change.element,
+			change.from or "",
+			change.to or ""
+		)
 	end
 	for _, need in ipairs(unmet) do
 		parts[#parts + 1] = need.key .. (need.group or "")
 	end
-	return changes, unmet, table.concat(parts, ";")
+	parts[#parts + 1] = table.concat(leftOut, ",")
+	return { changes = changes, unmet = unmet, leftOut = leftOut, summary = table.concat(parts, ";") }
 end
 
---- Lists unmet needs with one entry per totem, such as "Tremor, group 2, 4".
+--- Lists unmet needs with one entry per totem, such as "Tremor: groups 2, 4".
 local function UnmetTexts(unmet, inRaid)
 	local texts, groups = {}, {}
 	for _, need in ipairs(unmet) do
@@ -48,8 +68,8 @@ local function UnmetTexts(unmet, inRaid)
 	for index, key in ipairs(texts) do
 		local name = Widgets.TotemName(key)
 		table.sort(groups[key])
-		texts[index] = inRaid and #groups[key] > 0
-			and L.FILL_IN_GROUPS:format(name, table.concat(groups[key], ", ")) or name
+		texts[index] = inRaid and #groups[key] > 0 and L.FILL_IN_GROUPS:format(name, Widgets.GroupList(groups[key]))
+			or name
 	end
 	return texts
 end
@@ -78,7 +98,8 @@ local function NewLine(parent)
 	return line
 end
 
-local function Draw(changes, unmet)
+local function Draw(suggestions)
+	local changes, unmet = suggestions.changes, suggestions.unmet
 	local roster = Group.Shown().roster
 	local list, count = popup.list, 0
 
@@ -105,13 +126,22 @@ local function Draw(changes, unmet)
 		previous = change.shaman
 	end
 	if #changes == 0 then
-		AddLine(L.FILL_NOTHING)
+		-- The panel closes when everything recommended is covered, so with no unmet needs only the basic
+		-- totems were checked.
+		AddLine(#unmet == 0 and L.FILL_BASIC_COMPLETE or L.FILL_NOTHING)
 	end
 	if #unmet > 0 then
 		AddLine("")
 		AddLine(L.FILL_UNMET)
 		for _, text in ipairs(UnmetTexts(unmet, roster.inRaid)) do
 			AddLine("", text)
+		end
+		if #suggestions.leftOut > 0 then
+			AddLine("")
+			AddLine(L.FILL_LEFT_OUT)
+			for _, name in ipairs(suggestions.leftOut) do
+				AddLine("", ns.Roster.ShortName(roster, name))
+			end
 		end
 	end
 	for index = count + 1, #list.lines do
@@ -121,14 +151,19 @@ local function Draw(changes, unmet)
 end
 
 --- Updates the panel if the suggestions are different from the ones shown.
-local function RefreshPopup(changes, unmet, summary)
+local function RefreshPopup(suggestions)
+	local summary, changes = suggestions.summary, suggestions.changes
 	if summary == popup.summary then
 		return
 	end
 	local isNew = popup.summary == nil
 	popup.summary, popup.changes = summary, changes
-	popup.title:SetText(L.FILL_TITLE:format(EncounterStrip.Selected().name))
-	Draw(changes, unmet)
+	local encounter = EncounterStrip.Selected()
+	popup.title:SetText(encounter and L.FILL_TITLE:format(encounter.name) or L.FILL_TITLE_BASIC)
+	-- Without an encounter there is nothing to fill but the basic totems.
+	popup.recommended:SetEnabled(encounter ~= nil)
+	popup.recommended.label:SetAlpha(encounter and 1 or 0.5)
+	Draw(suggestions)
 	popup.accept:SetEnabled(isNew and #changes > 0)
 	if not isNew then
 		-- The suggestions changed while the panel was open. Disable Accept briefly so that the
@@ -141,13 +176,21 @@ local function RefreshPopup(changes, unmet, summary)
 	end
 end
 
+--- Fills the panel when it opens or when the player switches Fill Recommended.
+local function StartPopup()
+	local fillRecommended = Options.Get("fillRecommended")
+	popup.recommended:SetChecked(fillRecommended)
+	popup.summary = nil
+	RefreshPopup(Suggest(not fillRecommended))
+end
+
 local function Accept()
 	local edits = {}
 	for index, change in ipairs(popup.changes) do
 		edits[index] = { name = change.shaman.name, element = change.element, key = change.to }
 	end
 	popup:Hide()
-	Group.EditAll(edits)
+	Group.EditAll(edits, L.FILL_BUTTON)
 end
 
 local function CreatePopup(parent)
@@ -162,29 +205,53 @@ local function CreatePopup(parent)
 	popup.list:SetSize(WIDTH - 40, 1)
 	popup.list.lines = {}
 	scroll:SetScrollChild(popup.list)
+
+	local recommended = Widgets.NewCheckbox(popup, 0, 0, function(checked)
+		Options.Set("fillRecommended", checked and true or false)
+	end)
+	recommended:ClearAllPoints()
+	recommended:SetPoint("BOTTOMLEFT", 10, 10)
+	recommended.label = recommended:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	recommended.label:SetPoint("LEFT", recommended, "RIGHT", 2, 0)
+	recommended.label:SetText(L.OPTION_fillRecommended)
+	recommended:SetHitRectInsets(0, -LABEL_WIDTH, 0, 0) -- the label can be clicked too
+	Widgets.SetTooltip(recommended, function()
+		GameTooltip:SetText(L.OPTION_fillRecommended, 1, 1, 1)
+		GameTooltip:AddLine(L.TIP_OPTION_fillRecommended, 1, 0.82, 0, true)
+		if not EncounterStrip.Selected() then
+			GameTooltip:AddLine(L.FILL_TIP_PICK, 0.8, 0.8, 0.8, true)
+		end
+	end)
+	recommended:SetMotionScriptsWhileDisabled(true)
+	popup.recommended = recommended
+	Options.OnChange("fillRecommended", function()
+		if popup:IsShown() then
+			StartPopup()
+		end
+	end)
 	return popup
 end
 
 --- Updates the button and the panel. Called each time the board is redrawn.
 function FillGaps.Refresh()
 	local canFill = false
-	if EncounterStrip.Selected() then
-		for _, shaman in ipairs(Group.Shown().roster.shamans) do
-			canFill = canFill or Group.CanEdit(shaman.name)
-		end
+	for _, shaman in ipairs(Group.Shown().roster.shamans) do
+		canFill = canFill or Group.CanEdit(shaman.name)
 	end
-	local changes, unmet, summary
+	local suggestions
 	button.isComplete = false
 	if canFill then
-		changes, unmet, summary = Suggest()
-		button.isComplete = #changes == 0 and #unmet == 0
+		-- The button stays enabled until everything recommended is covered, so that the checkbox in the
+		-- panel can always be reached.
+		suggestions = Suggest()
+		button.isComplete = #suggestions.changes == 0 and #suggestions.unmet == 0
 	end
 	canFill = canFill and not button.isComplete
 	button:SetEnabled(canFill)
 	if not canFill then
 		popup:Hide()
 	elseif popup:IsShown() then
-		RefreshPopup(changes, unmet, summary)
+		RefreshPopup(Options.Get("fillRecommended") and suggestions or Suggest(true))
 	end
 end
 
@@ -195,8 +262,7 @@ function FillGaps.Create(parent)
 		if popup:IsShown() then
 			popup:Hide()
 		else
-			popup.summary = nil
-			RefreshPopup(Suggest())
+			StartPopup()
 			popup:Show()
 		end
 	end)
@@ -204,8 +270,15 @@ function FillGaps.Create(parent)
 	button:SetMotionScriptsWhileDisabled(true)
 	Widgets.SetTooltip(button, function()
 		GameTooltip:SetText(L.FILL_BUTTON, 1, 1, 1)
-		GameTooltip:AddLine(not EncounterStrip.Selected() and L.FILL_TIP_PICK
-			or button.isComplete and L.FILL_COMPLETE or L.FILL_TIP, 1, 0.82, 0, true)
+		local hasEncounter = EncounterStrip.Selected() ~= nil
+		if button.isComplete then
+			GameTooltip:AddLine(hasEncounter and L.FILL_COMPLETE or L.FILL_BASIC_COMPLETE, 1, 0.82, 0, true)
+		else
+			GameTooltip:AddLine(hasEncounter and L.FILL_TIP or L.FILL_TIP_BASIC, 1, 0.82, 0, true)
+		end
+		if not hasEncounter then
+			GameTooltip:AddLine(L.FILL_TIP_PICK, 0.8, 0.8, 0.8, true)
+		end
 	end)
 	return button
 end

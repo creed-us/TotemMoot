@@ -197,8 +197,10 @@ local function RestoreSlot()
 		elseif InCombatLockdown() then
 			Say("Your original totem will be put back when combat ends.")
 		else
-			Say("Could not put %s back. Please set that Call slot by hand.",
-				C_Spell.GetSpellName(job.spell) or job.spell)
+			Say(
+				"Could not put %s back. Please set that Call slot by hand.",
+				C_Spell.GetSpellName(job.spell) or job.spell
+			)
 		end
 	end)
 end
@@ -236,8 +238,11 @@ local function TestCall()
 			blocked = CopyTable(blockedActions),
 		}
 		Record(startedInCombat and "call-combat" or "call", result)
-		Say("Call slot write %s: %s", startedInCombat and "in combat" or "out of combat",
-			result.changed and "worked" or "did NOT work")
+		Say(
+			"Call slot write %s: %s",
+			startedInCombat and "in combat" or "out of combat",
+			result.changed and "worked" or "did NOT work"
+		)
 		RestoreSlot()
 	end)
 end
@@ -277,10 +282,12 @@ local function TestMacro()
 	end
 
 	Record("macro", result)
-	Say("Macros: create %s, edit %s, 305 characters saved as %s.",
+	Say(
+		"Macros: create %s, edit %s, 305 characters saved as %s.",
 		result.index ~= 0 and "worked" or "failed",
 		result.edit and result.edit.ok and "worked" or "failed",
-		tostring(result.savedLength))
+		tostring(result.savedLength)
+	)
 	if result.leftBehind then
 		Say("The test macro %s is still there. Please delete it.", TEST_MACRO)
 	end
@@ -390,7 +397,7 @@ local function TestBuffsAfter(label)
 	end
 
 	Record("buffs", result)
-	Say("Saved \"%s\". New buffs since /mootprobe before:", label)
+	Say('Saved "%s". New buffs since /mootprobe before:', label)
 	local any = false
 	for key, groups in pairs(gained) do
 		any = true
@@ -444,8 +451,11 @@ end
 
 local function TestMessages()
 	local locked, send = CheckMessages("command", true)
-	Say("Addon messages locked: %s. Send result: %s (0 means sent).",
-		tostring(locked), tostring(send.ok and send.value or send.error))
+	Say(
+		"Addon messages locked: %s. Send result: %s (0 means sent).",
+		tostring(locked),
+		tostring(send.ok and send.value or send.error)
+	)
 	Say("Lock changes are recorded automatically while you play.")
 end
 
@@ -489,7 +499,7 @@ SlashCmdList.TOTEMMOOTPROBE = function(input)
 	word = word:lower()
 	local command = commands[word]
 	if not command then
-		Say("Unknown test \"%s\". Type /mootprobe for the list.", word)
+		Say('Unknown test "%s". Type /mootprobe for the list.', word)
 		return
 	end
 	if SHAMAN_ONLY[word] and not IS_SHAMAN then
@@ -523,8 +533,11 @@ local function OnEvent(_, event, first, second)
 			blockedActions[#blockedActions + 1] = event .. ": " .. tostring(second)
 		end
 	else
-		if (event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ENTERING_WORLD")
-			and TotemMootProbeCharDB.restore and not awaitingResult then
+		if
+			(event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ENTERING_WORLD")
+			and TotemMootProbeCharDB.restore
+			and not awaitingResult
+		then
 			RestoreSlot()
 		end
 		CheckMessages(event)

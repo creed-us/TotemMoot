@@ -98,7 +98,9 @@ local function OnLogin()
 	ns.Events.Off("PLAYER_LOGIN", OnLogin)
 	ns.MinimapButton.Start()
 	ns.EncounterStrip.Start()
+	ns.History.Start()
 	ns.ReadyCheck.Start()
+	ns.Chime.Start()
 	if ns.isShaman then
 		ns.Apply.Start()
 	end

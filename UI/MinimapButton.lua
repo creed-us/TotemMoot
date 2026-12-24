@@ -1,16 +1,18 @@
 local _, ns = ...
 
---- The minimap button, which is off by default. Left-click opens the window, and right-click
--- opens a menu to choose which tab it opens to.
+--- The minimap button, which is off by default. Left-click opens the window. Right-click opens a
+-- menu to pause assignments, open the options and choose which tab the button opens.
 --
 -- Addons that collect minimap buttons, such as EllesmereUI, look for them at login. The button
 -- is therefore always created at login, and hidden if the option is off. If one of those addons
 -- moves the button, this file stops positioning it.
 --
--- The icon turns red when the assignments need attention.
+-- The icon turns red when the assignments need attention. For shamans, the tooltip lists the
+-- totems in use.
 
 local L = ns.L
-local Attention, Group, Options, Widgets = ns.Attention, ns.Group, ns.Options, ns.Widgets
+local Attention, Group, Loadout = ns.Attention, ns.Group, ns.Loadout
+local Options, Widgets = ns.Options, ns.Widgets
 
 local MinimapButton = {}
 ns.MinimapButton = MinimapButton
@@ -38,8 +40,8 @@ local function Place()
 	-- GetMinimapShape is defined by addons that change the shape of the minimap. The game
 	-- itself doesn't have it.
 	local isRound = not GetMinimapShape or GetMinimapShape() == "ROUND"
-	placedX, placedY = MinimapButton.Offset(ns.Settings.account.minimapAngle,
-		Minimap:GetWidth() / 2, Minimap:GetHeight() / 2, isRound)
+	placedX, placedY =
+		MinimapButton.Offset(ns.Settings.account.minimapAngle, Minimap:GetWidth() / 2, Minimap:GetHeight() / 2, isRound)
 	button:ClearAllPoints()
 	button:SetPoint("CENTER", Minimap, "CENTER", placedX, placedY)
 end
@@ -47,16 +49,18 @@ end
 --- False if another addon has moved the button.
 local function IsWhereWePutIt()
 	local point, relativeTo, _, x, y = button:GetPoint()
-	return button:GetParent() == Minimap and point == "CENTER" and relativeTo == Minimap
-		and math.abs(x - placedX) < 1 and math.abs(y - placedY) < 1
+	return button:GetParent() == Minimap
+		and point == "CENTER"
+		and relativeTo == Minimap
+		and math.abs(x - placedX) < 1
+		and math.abs(y - placedY) < 1
 end
 
 local function FollowCursor()
 	local scale = Minimap:GetEffectiveScale()
 	local cursorX, cursorY = GetCursorPosition()
 	local centerX, centerY = Minimap:GetCenter()
-	ns.Settings.account.minimapAngle =
-		math.deg(math.atan2(cursorY / scale - centerY, cursorX / scale - centerX)) % 360
+	ns.Settings.account.minimapAngle = math.deg(math.atan2(cursorY / scale - centerY, cursorX / scale - centerX)) % 360
 	Place()
 end
 
@@ -70,27 +74,58 @@ local function OpenMenu()
 	MenuUtil.CreateContextMenu(button, function(_, root)
 		if ns.isShaman then
 			root:CreateButton(Widgets.PauseLabel(), Widgets.TogglePause)
-			root:CreateDivider()
 		end
+		Options.AddPageButton(root)
+		root:CreateDivider()
 		root:CreateTitle(L.OPTION_minimapTab)
 		Options.AddChoices(root, "minimapTab")
 	end)
 end
 
---- Returns the problems that the player can fix, as an array of lines. The leader and assistants
--- get missing basic totems and all warnings. Other shamans get the warnings on their own
--- totems.
-local function Problems()
-	local group = Group.Shown()
-	local roster = group.roster
-	if not roster.inGroup or Attention.IsIgnored(group) then
-		return {}
+--- Adds a line to the tooltip for each element with the totem in use and who assigned it. If
+-- someone the player doesn't follow has assigned a different one, it is shown below.
+local function AddMyTotems()
+	local roster = Group.Live().roster
+	for _, element in ipairs(Loadout.Order()) do
+		local key, by = Loadout.Current(element)
+		if key then
+			local label = Widgets.TotemLabel(key)
+			local source = L.TIP_PREFERENCE
+			if by then
+				source = by == roster.me and L.TIP_BY_YOU or L.TIP_BY:format(ns.Roster.ShortName(roster, by))
+			end
+			GameTooltip:AddDoubleLine(
+				ns.Spells.IsKnown(key) and label or L.MENU_UNKNOWN:format(label),
+				source,
+				1,
+				1,
+				1,
+				0.6,
+				0.6,
+				0.6
+			)
+		else
+			GameTooltip:AddDoubleLine(
+				("|T%s:16|t %s"):format(Widgets.EMPTY_ICON, L[element]),
+				L.NOT_SET,
+				0.6,
+				0.6,
+				0.6,
+				0.6,
+				0.6,
+				0.6
+			)
+		end
+		local asked, asker = Group.MyAssignment(element)
+		if asked and asked ~= key then
+			GameTooltip:AddLine(
+				L.TIP_ASKED:format(ns.Roster.ShortName(roster, asker), Widgets.TotemLabel(asked)),
+				1,
+				0.7,
+				0.2
+			)
+		end
 	end
-	local lines = ns.Roster.IsLeading(roster, roster.me) and Attention.Missing(group, true) or {}
-	lines[#lines + 1] = Attention.Warnings(group, function(name)
-		return ns.Roster.CanEdit(roster, roster.me, name)
-	end)
-	return lines
 end
 
 --- Updates the color of the icon.
@@ -101,7 +136,7 @@ local function CheckSoon()
 	checkScheduled = true
 	C_Timer.After(CHECK_DELAY, function()
 		checkScheduled = false
-		button.alert:SetShown(#Problems() > 0)
+		button.alert:SetShown(#Attention.Problems(Group.Shown()) > 0)
 	end)
 end
 
@@ -145,11 +180,15 @@ local function Create()
 	end)
 	Widgets.SetTooltip(button, function()
 		GameTooltip:SetText(L.WINDOW_TITLE, 1, 1, 1)
-		for _, line in ipairs(Problems()) do
-			GameTooltip:AddLine(line, 1, 0.3, 0.3)
+		if ns.isShaman then
+			AddMyTotems()
+			if ns.Trust.IsPaused() then
+				GameTooltip:AddLine(L.PAUSED, 1, 0.5, 0.5)
+			end
+			GameTooltip:AddLine(" ")
 		end
-		if ns.isShaman and ns.Trust.IsPaused() then
-			GameTooltip:AddLine(L.PAUSED, 1, 0.5, 0.5)
+		for _, line in ipairs(Attention.Problems(Group.Shown())) do
+			GameTooltip:AddLine(line, 1, 0.3, 0.3)
 		end
 		GameTooltip:AddLine(L.TIP_MINIMAP)
 	end)

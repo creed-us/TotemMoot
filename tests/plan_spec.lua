@@ -1,4 +1,4 @@
---- Tests the parts of the raid board that don't need a group: merging, warnings and message
+--- Tests the parts of the Moot Board that don't need a group: merging, warnings and message
 -- encoding.
 
 local lu = require("luaunit")
@@ -82,13 +82,24 @@ end
 function TestPlan:testDuplicateBuff()
 	local found, count = Problems(self, { { group = 1, earth = "strength" }, { group = 1, earth = "strength" } })
 	lu.assertEquals(count, 2)
-	lu.assertEquals(found["Shaman 1"].earth, { kind = "duplicate", other = "Shaman 2", totem = "strength" })
+	lu.assertEquals(
+		found["Shaman 1"].earth,
+		{ kind = "duplicate", severity = "high", other = "Shaman 2", totem = "strength" }
+	)
 	lu.assertEquals(found["Shaman 2"].earth.other, "Shaman 1")
 end
 
 function TestPlan:testRaidWideBuffsClashAcrossGroupsAndGroupBuffsDoNot()
-	local expected = { windfury = 2, graceofair = 2, strength = 2, flametongue = 2, stoneskin = 0, windwall = 0,
-		manaspring = 0, healingstream = 0 }
+	local expected = {
+		windfury = 2,
+		graceofair = 2,
+		strength = 2,
+		flametongue = 2,
+		stoneskin = 0,
+		windwall = 0,
+		manaspring = 0,
+		healingstream = 0,
+	}
 	for key, problems in pairs(expected) do
 		self.plan = self.ns.Assignments.New()
 		local element = self.ns.Totems.byKey[key].element
@@ -102,26 +113,76 @@ function TestPlan:testAGroupWantsOneManaSpringAndOneHealingStream()
 		self.plan = self.ns.Assignments.New()
 		local found, count = Problems(self, { { group = 1, water = key }, { group = 1, water = key } })
 		lu.assertEquals(count, 2, key)
-		lu.assertEquals(found["Shaman 1"].water, { kind = "duplicate", other = "Shaman 2", totem = key })
+		lu.assertEquals(
+			found["Shaman 1"].water,
+			{ kind = "duplicate", severity = "medium", other = "Shaman 2", totem = key }
+		)
 	end
 	self.plan = self.ns.Assignments.New()
 	local _, count = Problems(self, { { group = 1, water = "manaspring" }, { group = 1, water = "healingstream" } })
 	lu.assertEquals(count, 0, "one of each")
 end
 
-function TestPlan:testTotemsWorthDoublingNeverWarn()
-	local _, count = Problems(self, {
-		{ group = 1, fire = "searing", earth = "tremor", air = "grounding" },
-		{ group = 1, fire = "searing", earth = "tremor", air = "grounding" },
-	})
-	lu.assertEquals(count, 0)
+--- The severity of having each totem twice in one group. Only raid-wide buffs also warn across groups.
+function TestPlan:testSeverityOfEveryTotemAssignedTwice()
+	local expected = {
+		windfury = "high",
+		graceofair = "high",
+		strength = "high",
+		flametongue = "high",
+		frostresist = "high",
+		fireresist = "high",
+		natureresist = "high",
+		stoneskin = "medium",
+		windwall = "medium",
+		manaspring = "medium",
+		healingstream = "medium",
+		tremor = "low",
+		poisoncleansing = "low",
+		diseasecleansing = "low",
+		grounding = "low",
+		searing = "none",
+		magma = "none",
+		earthbind = "none",
+		stoneclaw = "none",
+		sentry = "none",
+	}
+	for key, totem in pairs(self.ns.Totems.byKey) do
+		for _, otherGroup in ipairs({ 1, 2 }) do
+			self.plan = self.ns.Assignments.New()
+			local found =
+				Problems(self, { { group = 1, [totem.element] = key }, { group = otherGroup, [totem.element] = key } })
+			local severity = found["Shaman 1"] and found["Shaman 1"][totem.element].severity or "none"
+			local isExpected = otherGroup == 1 or expected[key] == "high"
+			lu.assertEquals(severity, isExpected and expected[key] or "none", key .. " in group " .. otherGroup)
+		end
+	end
+end
+
+function TestPlan:testTheMostSevereProblemIsReported()
+	local shamans = { { name = "A A", group = 1 }, { name = "B B", group = 1 } }
+	for _, name in ipairs({ "A A", "B B" }) do
+		self.plan:Set(name, "water", "diseasecleansing", "Ana A", 1)
+	end
+	local found, count = self.ns.Conflicts.Find(shamans, self.plan, {}, { diseasecleansing = true })
+	lu.assertEquals(found["A A"].water, { kind = "avoid", severity = "medium" }, "before the repeated totem")
+	lu.assertEquals(count, 2)
+	self.plan:Set("A A", "fire", "flametongue", "Ana A", 1)
+	self.plan:Set("B B", "air", "windfury", "Ana A", 1)
+	found = self.ns.Conflicts.Find(shamans, self.plan, {}, { flametongue = true })
+	lu.assertEquals(found["A A"].fire.kind, "exclusive", "red comes before orange")
+	found = self.ns.Conflicts.Find(shamans, self.plan, { ["A A"] = {} })
+	lu.assertEquals(found["A A"].fire, { kind = "unknown", severity = "medium" })
 end
 
 --- The two overwrite each other, so a raid should have only one of them, in any group.
 function TestPlan:testWindfuryAndFlametongueClashAnywhereInTheRaid()
 	local found, count = Problems(self, { { group = 1, air = "windfury" }, { group = 4, fire = "flametongue" } })
 	lu.assertEquals(count, 2)
-	lu.assertEquals(found["Shaman 1"].air, { kind = "exclusive", other = "Shaman 2", totem = "flametongue" })
+	lu.assertEquals(
+		found["Shaman 1"].air,
+		{ kind = "exclusive", severity = "high", other = "Shaman 2", totem = "flametongue" }
+	)
 	lu.assertEquals(found["Shaman 2"].fire.kind, "exclusive")
 
 	self.plan = self.ns.Assignments.New()
@@ -195,8 +256,12 @@ function TestPlan:testHello()
 	end
 	lu.assertEquals(Resend({ known = known, openTo = {} }).known, known)
 	lu.assertEquals(Resend({ known = {}, openTo = {} }).known, {})
-	for _, openTo in ipairs({ { guild = true, friends = true }, { guild = true, friends = false },
-		{ guild = false, friends = true }, { guild = false, friends = false } }) do
+	for _, openTo in ipairs({
+		{ guild = true, friends = true },
+		{ guild = true, friends = false },
+		{ guild = false, friends = true },
+		{ guild = false, friends = false },
+	}) do
 		lu.assertEquals(Resend({ known = known, openTo = openTo }).openTo, openTo)
 	end
 	lu.assertEquals(codec.Decode("1H:8075").openTo, { guild = false, friends = false }, "from beta2")
@@ -205,10 +270,14 @@ end
 function TestPlan:testTrustedNames()
 	local codec = self.ns.Codec
 	lu.assertEquals(codec.EncodeTrusted({ players = {}, guilds = {} }), {})
-	lu.assertEquals(codec.EncodeTrusted({ players = { "Mira Vale", "Bran Holt" }, guilds = { "Iron Tide" } }),
-		{ "1T:p=Mira Vale,Bran Holt", "1T:g=Iron Tide" })
-	lu.assertEquals(codec.Decode("1T:g=Iron Tide,Storm Riders"),
-		{ kind = "trusted", list = "guilds", names = { "Iron Tide", "Storm Riders" } })
+	lu.assertEquals(
+		codec.EncodeTrusted({ players = { "Mira Vale", "Bran Holt" }, guilds = { "Iron Tide" } }),
+		{ "1T:p=Mira Vale,Bran Holt", "1T:g=Iron Tide" }
+	)
+	lu.assertEquals(
+		codec.Decode("1T:g=Iron Tide,Storm Riders"),
+		{ kind = "trusted", list = "guilds", names = { "Iron Tide", "Storm Riders" } }
+	)
 	for _, text in ipairs({ "1T:", "1T:g=", "1T:x=Iron Tide" }) do
 		lu.assertNil(codec.Decode(text))
 	end
@@ -234,8 +303,11 @@ function TestPlan:testProposal()
 	local text = codec.EncodeProposal("Mira Vale", choices)
 	lu.assertEquals(codec.Decode(text), { kind = "proposal", name = "Mira Vale", choices = choices })
 	lu.assertTrue(#codec.EncodeProposal(("x"):rep(80), choices) <= 255)
-	lu.assertEquals(codec.Decode("1P:A B:e,8512:a,8512:f,99999:x,1").choices, { air = "windfury" },
-		"totems of another element and unknown ones are skipped")
+	lu.assertEquals(
+		codec.Decode("1P:A B:e,8512:a,8512:f,99999:x,1").choices,
+		{ air = "windfury" },
+		"totems of another element and unknown ones are skipped"
+	)
 	for _, text in ipairs({ "1P:", "1P:A B", "1P:|cffff0000A B:a,8512" }) do
 		lu.assertNil(codec.Decode(text))
 	end

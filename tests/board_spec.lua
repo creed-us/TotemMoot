@@ -1,4 +1,4 @@
---- Tests the raid board by clicking its controls.
+--- Tests the Moot Board by clicking its controls.
 
 local lu = require("luaunit")
 local shaman = require("shaman")
@@ -95,6 +95,44 @@ function TestBoard:testLockedCellsDoNotOpenAMenu()
 	lu.assertNotNil(c.menu)
 end
 
+--- A member sees a lock beside the shamans they can't edit. Those slots don't react to the mouse.
+function TestBoard:testLockedRowsLookLocked()
+	local _, ns, board = Open({
+		{ first = "Thrainn", surname = "Mysticae", class = "SHAMAN", rank = 0, group = 1 },
+		{ first = "Mira", surname = "Vale", class = "SHAMAN", rank = 2, group = 1 },
+	}, true)
+	local function Row(name)
+		for _, row in ipairs(board.list.rows) do
+			if row.name == name then
+				return row
+			end
+		end
+	end
+	local mine, theirs = Row("Thrainn Mysticae"), Row("Mira Vale")
+	lu.assertFalse(mine.lock.shown)
+	lu.assertTrue(theirs.lock.shown)
+	lu.assertEquals(theirs.lock.atlas, "QuestSharing-Padlock")
+	lu.assertTrue(mine.cells[1].highlight.shown)
+	lu.assertFalse(theirs.cells[1].highlight.shown)
+	lu.assertTrue(theirs.label.width < mine.label.width, "the name leaves room for the lock")
+
+	local lines
+	GameTooltip.SetText = function()
+		lines = {}
+	end
+	GameTooltip.AddLine = function(_, text)
+		lines[#lines + 1] = text
+	end
+	for _, frame in ipairs({ theirs.cells[1], theirs.nameArea }) do
+		frame.scripts.OnEnter(frame)
+		lu.assertEquals(lines[#lines], ns.L.TIP_LOCKED)
+	end
+	mine.cells[1].scripts.OnEnter(mine.cells[1])
+	lu.assertEquals(lines[#lines], ns.L.TIP_CLICK)
+	mine.nameArea.scripts.OnEnter(mine.nameArea)
+	lu.assertNotEquals(lines[#lines], ns.L.TIP_LOCKED)
+end
+
 function TestBoard:testClashesAreMarkedAndExplained()
 	local c, ns, board = SmallGroup()
 	ns.Group.Edit("Mira Vale", "earth", "strength")
@@ -104,7 +142,9 @@ function TestBoard:testClashesAreMarkedAndExplained()
 	lu.assertTrue(cell.warning.shown)
 
 	local lines = {}
-	GameTooltip.AddLine = function(_, text) lines[#lines + 1] = text end
+	GameTooltip.AddLine = function(_, text)
+		lines[#lines + 1] = text
+	end
 	cell.scripts.OnEnter(cell)
 	lu.assertStrContains(table.concat(lines, "\n"), "Already covered by Thrainn. Choose another.")
 	lu.assertStrContains(table.concat(lines, "\n"), "Changed by Thrainn at")
@@ -116,10 +156,49 @@ function TestBoard:testWindfuryAndFlametongueWarningNamesTheOther()
 	ns.Group.Edit("Mira Vale", "air", "windfury")
 	ns.Group.Edit("Thrainn Mysticae", "fire", "flametongue")
 	local lines = {}
-	GameTooltip.AddLine = function(_, text) lines[#lines + 1] = text end
+	GameTooltip.AddLine = function(_, text)
+		lines[#lines + 1] = text
+	end
 	local cell = board.list.rows[2].cells[4]
 	cell.scripts.OnEnter(cell)
 	lu.assertItemsEquals({ lines[2] }, { "Overwrites Mira's Windfury. Use only one." })
+end
+
+--- Raid-wide clashes are red, others are orange, and a repeated Tremor only gets the icon.
+function TestBoard:testWarningColors()
+	local _, ns, board = SmallGroup()
+	local cell = board.list.rows[1].cells[2]
+	local color, text
+	cell.background.SetColorTexture = function(_, ...)
+		color = { ... }
+	end
+	GameTooltip.AddLine = function(_, line, ...)
+		if line:find("Choose another") or line:find("wasted") then
+			text = { line, ... }
+		end
+	end
+	local function Assign(key)
+		ns.Group.Edit("Mira Vale", "earth", key)
+		ns.Group.Edit("Thrainn Mysticae", "earth", key)
+		cell.scripts.OnEnter(cell)
+		return cell.warning.shown
+	end
+	ns.Group.Edit("Mira Vale", "earth", "earthbind")
+	local normal = color
+	lu.assertFalse(cell.warning.shown)
+
+	lu.assertTrue(Assign("strength"))
+	lu.assertEquals(color, { 0.9, 0.15, 0.1, 0.35 })
+	lu.assertEquals({ unpack(text, 2, 4) }, { 1, 0.3, 0.3 })
+	lu.assertTrue(Assign("stoneskin"))
+	lu.assertEquals(color, { 1, 0.6, 0.1, 0.3 })
+	lu.assertEquals({ unpack(text, 2, 4) }, { 1, 0.6, 0.2 })
+	lu.assertTrue(Assign("tremor"))
+	lu.assertEquals(color, normal, "only the icon")
+	lu.assertEquals(text[1], "Thrainn has the same totem in this group. The second one may be wasted.")
+	lu.assertEquals(board.status.text_, ns.L.CLASHES:format(2))
+	lu.assertFalse(Assign("stoneclaw"))
+	lu.assertEquals(color, normal)
 end
 
 function TestBoard:testRolesAreShownAndFollowChanges()
@@ -141,7 +220,9 @@ function TestBoard:testRolesAreShownAndFollowChanges()
 	c:RunTimers()
 
 	local lines = {}
-	GameTooltip.SetText = function(_, text) lines[#lines + 1] = text end
+	GameTooltip.SetText = function(_, text)
+		lines[#lines + 1] = text
+	end
 	GameTooltip.AddLine = GameTooltip.SetText
 	row.nameArea.scripts.OnEnter(row.nameArea)
 	lu.assertEquals(lines, { "Mira Vale", "Healer" })
@@ -161,10 +242,10 @@ function TestBoard:testTheExampleIsAFourGroupRaidWithoutShamanTanks()
 	local group, kinds = ns.Group.Shown(), {}
 	for _, row in pairs((ns.Conflicts.Find(group.roster.shamans, group.plan, group.known))) do
 		for _, problem in pairs(row) do
-			kinds[problem.kind] = true
+			kinds[problem.kind] = problem.severity
 		end
 	end
-	lu.assertEquals(kinds, { duplicate = true, exclusive = true, unknown = true }, "one of each mistake")
+	lu.assertEquals(kinds, { duplicate = "high", exclusive = "high", unknown = "medium", repeated = "low" })
 end
 
 function TestBoard:testTotemMenusAreGroupedByEffect()
@@ -295,8 +376,12 @@ function TestBoard:testMyMacrosPointsOutADifferentAssignment()
 	ns.Loadout.SetPick("air", "grounding")
 	macros:Refresh()
 	local tip, lines = macros.rows[1].difference, {}
-	GameTooltip.SetText = function(_, text) lines = { text } end
-	GameTooltip.AddLine = function(_, text) table.insert(lines, text) end
+	GameTooltip.SetText = function(_, text)
+		lines = { text }
+	end
+	GameTooltip.AddLine = function(_, text)
+		table.insert(lines, text)
+	end
 	lu.assertTrue(tip.shown)
 	lu.assertFalse(macros.rows[2].difference.shown, "nothing assigned")
 	tip.scripts.OnEnter(tip)
@@ -310,6 +395,15 @@ function TestBoard:testMyMacrosPointsOutADifferentAssignment()
 	ns.Loadout.SetPick("air", "windfury")
 	macros:Refresh()
 	lu.assertFalse(tip.shown, "no difference")
+
+	-- The player follows nobody, and the leader changes what they set on the board themselves.
+	ns.Group.Edit("Mira Vale", "air", "grounding")
+	ns.Settings.character.group.replaced.air = { ["Mira Vale"] = ns.Group.Live().plan:Cell("Mira Vale", "air") }
+	ns.Group.Live().plan:Set("Mira Vale", "air", "windfury", "Bran Holt", 1)
+	macros:Refresh()
+	lu.assertTrue(tip.shown)
+	tip.scripts.OnEnter(tip)
+	lu.assertEquals(lines[2], "You're not following group assignments. Your macros use Grounding Totem.")
 end
 
 function TestBoard:testMyMacrosSaysWhoAssignedATotem()
@@ -326,8 +420,15 @@ end
 --- Without a text for a warning, the board would show the name of the missing key.
 function TestBoard:testEveryBoardMessageHasText()
 	local _, ns = Open()
-	for _, key in ipairs({ "PROBLEM_duplicate", "PROBLEM_exclusive", "PROBLEM_unknown",
-		"SHARING_blocked", "SHARING_failed" }) do
+	for _, key in ipairs({
+		"PROBLEM_duplicate",
+		"PROBLEM_exclusive",
+		"PROBLEM_unknown",
+		"PROBLEM_avoid",
+		"PROBLEM_repeated",
+		"SHARING_blocked",
+		"SHARING_failed",
+	}) do
 		lu.assertNotEquals(ns.L[key], key)
 	end
 	for _, file in ipairs({ "UI/Board.lua", "UI/MyMacros.lua", "UI/Window.lua", "Sync/Group.lua", "Core/Addon.lua" }) do

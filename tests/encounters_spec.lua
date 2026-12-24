@@ -1,4 +1,4 @@
---- Tests the encounter list, the coverage check and the encounter bar on the raid board.
+--- Tests the encounter list, the coverage check and the encounter bar on the Moot Board.
 
 local lu = require("luaunit")
 local shaman = require("shaman")
@@ -91,6 +91,8 @@ function TestEncounters:testSearchByBossZoneNicknameAndTotem()
 	lu.assertEquals(Search(ns, "anara"), { "Priestess of the Eclipse" })
 	lu.assertEquals(Search(ns, "tremor"), { "Kathris the Haunted", "The Wild King", "Onyxia" })
 	lu.assertEquals(Search(ns, "hyjal tremor"), { "Kathris the Haunted", "The Wild King" })
+	lu.assertEquals(Search(ns, "broodweaver"), { "Khalith and Broodweaver Arrax" })
+	lu.assertEquals(Search(ns, "dreadspinner"), { "Khalith and Broodweaver Arrax" })
 	lu.assertEquals(Search(ns, "zzz"), {})
 	lu.assertEquals(Search(ns, "%"), {}, "not a pattern")
 end
@@ -134,7 +136,7 @@ end
 function TestEncounters:testPickingAnEncounterAndAssigningFromIt()
 	local c, ns, strip = Raid()
 	lu.assertEquals(strip.picker.text_, ns.L.ENCOUNTER_PICK)
-	lu.assertEquals(#strip.chips, 0)
+	lu.assertEquals(#strip.chips, 3, "only the basic totems")
 
 	Click(strip.picker)
 	lu.assertTrue(strip.popup:IsVisible())
@@ -179,15 +181,19 @@ function TestEncounters:testTooltipSaysWhyAndWhoHasIt()
 	ns.Group.Edit("Mira Vale", "earth", "tremor")
 	strip:Refresh()
 	local lines = {}
-	GameTooltip.SetText = function(_, text) lines[#lines + 1] = text end
+	GameTooltip.SetText = function(_, text)
+		lines[#lines + 1] = text
+	end
 	GameTooltip.AddLine = GameTooltip.SetText
-	GameTooltip.AddDoubleLine = function(_, left, right) lines[#lines + 1] = left .. "|" .. right end
+	GameTooltip.AddDoubleLine = function(_, left, right)
+		lines[#lines + 1] = left .. "|" .. right
+	end
 	local chip = Chip(strip, "tremor")
 	chip.scripts.OnEnter(chip)
 	lu.assertEquals(lines[1], "Tremor")
 	lu.assertStrContains(lines[2], "Removes ")
 	lu.assertEquals(lines[3], "Mira|Group 2")
-	lu.assertEquals(lines[4], "Missing in group 1, 3")
+	lu.assertEquals(lines[4], "Missing in groups 1, 3")
 end
 
 function TestEncounters:testTheListClosesWithTheWindowAndOnOutsideClicks()
@@ -228,11 +234,58 @@ local function Shown(parent)
 	return keys
 end
 
+--- Clicks an arrow until it is disabled. Returns the names shown on the way.
+local function Flip(strip, arrow)
+	local names = {}
+	while strip[arrow].enabled do
+		Click(strip[arrow])
+		names[#names + 1] = strip.picker.text_
+		lu.assertTrue(#names < 100, "ends")
+	end
+	return names
+end
+
+function TestEncounters:testTheArrowsGoThroughTheList()
+	local c, ns, strip = Raid()
+	lu.assertFalse(strip.back.enabled, "nothing comes before no encounter")
+	lu.assertEquals(Flip(strip, "forward"), Search(ns, ""), "the same order as the list")
+	local back = Flip(strip, "back")
+	lu.assertEquals(#back, 23)
+	lu.assertEquals(back[#back], ns.L.ENCOUNTER_PICK, "back to where it started")
+	lu.assertNil(ns.Settings.account.encounter)
+	lu.assertEquals(#Shown(strip), 3, "only the basic totems")
+
+	-- The current zone comes first, also if the player enters it while the board is open.
+	c.instance = 3052
+	strip.scripts.OnEvent(strip, "PLAYER_ENTERING_WORLD")
+	Click(strip.forward)
+	lu.assertEquals(ns.Encounters.byId[ns.Settings.account.encounter].zone.name, "The Barrow Deeps")
+	Click(strip.picker)
+	Click(strip.forward)
+	lu.assertFalse(strip.popup.shown, "closes the list")
+end
+
+function TestEncounters:testTheArrowsInTheExampleChangeNothingElse()
+	local _, ns, strip = Open()
+	ns.Settings.account.encounter = 1084
+	SlashCmdList.TOTEMMOOT("test")
+	lu.assertEquals(strip.picker.text_, "Onyxia")
+	Flip(strip, "back")
+	lu.assertEquals(strip.picker.text_, ns.L.ENCOUNTER_PICK, "the example can be without an encounter too")
+	Click(strip.forward)
+	lu.assertEquals(strip.picker.text_, Search(ns, "")[1])
+	lu.assertEquals(ns.Settings.account.encounter, 1084)
+	SlashCmdList.TOTEMMOOT("test")
+	lu.assertEquals(strip.picker.text_, "Onyxia")
+end
+
 function TestEncounters:testAlwaysGoodTotemsComeFirst()
 	local _, ns, strip = Raid()
 	Pick(ns, 3349)
-	lu.assertEquals(Shown(strip),
-		{ "windfury", "graceofair", "strength", "manaspring", "tremor", "poisoncleansing", "natureresist" })
+	lu.assertEquals(
+		Shown(strip),
+		{ "windfury", "graceofair", "strength", "manaspring", "tremor", "poisoncleansing", "natureresist" }
+	)
 end
 
 function TestEncounters:testGroupOnlyTotemsCanGoBesideEachGroup()
@@ -245,17 +298,17 @@ function TestEncounters:testGroupOnlyTotemsCanGoBesideEachGroup()
 	ns.Options.Set("totemsByGroup", true)
 	lu.assertEquals(Shown(strip), { "windfury", "graceofair", "strength", "natureresist" })
 	lu.assertEquals(#headings, 3)
-	lu.assertEquals(Shown(headings[1]), { "manaspring", "tremor", "poisoncleansing" })
+	lu.assertEquals(Shown(headings[1]), { "tremor", "manaspring", "poisoncleansing" }, "in the order of the columns")
 	lu.assertEquals(Shown(headings[3]), {})
 	lu.assertEquals(headings[3].note.text_, ns.L.GROUP_NO_SHAMAN)
 
-	local chip = headings[2].chips[2]
+	local chip = headings[2].chips[1]
 	Click(chip)
 	lu.assertEquals(#c.menu.options, 1, "only that group's shamans")
 	lu.assertEquals(c.menu.options[1].label, "Mira")
 	c.menu.options[1].pick()
 	lu.assertEquals(chip.coverage.state, "covered")
-	lu.assertEquals(headings[1].chips[2].coverage.state, "missing")
+	lu.assertEquals(headings[1].chips[1].coverage.state, "missing")
 
 	Pick(ns, nil)
 	lu.assertEquals(Shown(headings[1]), {})
@@ -277,6 +330,51 @@ function TestEncounters:testASmallGroupHasNoHeadingsSoTheStripShowsEverything()
 	lu.assertEquals(#Shown(TotemMootFrame.tabs[1].panel.encounter), 7)
 end
 
+--- Missing basic totems are red. Missing counters are orange, in the bar and beside each group.
+function TestEncounters:testColorsOfMissingTotems()
+	local RED, ORANGE = { 0.9, 0.15, 0.1, 0.35 }, { 1, 0.6, 0.1, 0.3 }
+	local NEUTRAL = { 1, 1, 1, 0.08 }
+	local _, ns, strip = Raid()
+	local headings = TotemMootFrame.tabs[1].panel.list.headings
+	local function Color(parent, key)
+		local color
+		local chip = Chip(parent, key)
+		chip.background.SetColorTexture = function(_, ...)
+			color = { ... }
+		end
+		ns.Group.NotifyChanged()
+		return color
+	end
+	Pick(ns, 3349)
+	for key, color in pairs({
+		windfury = RED,
+		graceofair = RED,
+		strength = RED,
+		manaspring = NEUTRAL,
+		tremor = ORANGE,
+		poisoncleansing = ORANGE,
+		natureresist = ORANGE,
+	}) do
+		lu.assertEquals(Color(strip, key), color, key)
+	end
+	ns.Group.Edit("Mira Vale", "earth", "tremor")
+	ns.Group.Edit("Mira Vale", "fire", "flametongue")
+	ns.Group.Edit("Mira Vale", "air", "natureresist")
+	lu.assertEquals(Color(strip, "windfury"), NEUTRAL, "Flametongue will do")
+	lu.assertEquals(Color(strip, "tremor"), ORANGE, "two groups still lack it")
+	lu.assertEquals(Color(strip, "natureresist"), NEUTRAL)
+
+	ns.Options.Set("totemsByGroup", true)
+	lu.assertEquals(Color(headings[1], "tremor"), ORANGE)
+	lu.assertEquals(Color(headings[2], "tremor"), NEUTRAL)
+	lu.assertEquals(Color(headings[1], "manaspring"), NEUTRAL)
+
+	Pick(ns, 3344)
+	lu.assertEquals(Color(strip, "diseasecleansing"), NEUTRAL)
+	ns.Group.Edit("Mira Vale", "water", "diseasecleansing")
+	lu.assertEquals(Color(strip, "diseasecleansing"), ORANGE, "assigned, but should be avoided")
+end
+
 function TestEncounters:testTotemsToAvoid()
 	local c, ns, strip = Raid()
 	local board = TotemMootFrame.tabs[1].panel
@@ -296,7 +394,9 @@ function TestEncounters:testTotemsToAvoid()
 	local cell = board.list.rows[2].cells[3]
 	lu.assertTrue(cell.warning.shown)
 	local lines = {}
-	GameTooltip.AddLine = function(_, text) lines[#lines + 1] = text end
+	GameTooltip.AddLine = function(_, text)
+		lines[#lines + 1] = text
+	end
 	cell.scripts.OnEnter(cell)
 	lu.assertItemsEquals({ lines[2] }, { "Bad on Ancient of Decay. Choose another." })
 
@@ -316,7 +416,9 @@ local function FillLines(popup)
 	for _, line in ipairs(popup.list.lines) do
 		if line.shown then
 			lines[#lines + 1] = (line.name.text_ .. "|" .. line.text.text_)
-				:gsub("|T.-|t ", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+				:gsub("|T.-|t ", "")
+				:gsub("|c%x%x%x%x%x%x%x%x", "")
+				:gsub("|r", "")
 		end
 	end
 	return lines
@@ -326,7 +428,6 @@ function TestEncounters:testFillGapsChangesNothingUntilAccepted()
 	local c, ns, strip = Raid()
 	local fill = TotemMootFrame.tabs[1].panel.fill
 	local popup = fill.popup
-	lu.assertFalse(fill.enabled, "no encounter chosen")
 	Pick(ns, 3346)
 	lu.assertTrue(fill.enabled)
 	ns.Group.Edit("Mira Vale", "earth", "strength")
@@ -336,9 +437,15 @@ function TestEncounters:testFillGapsChangesNothingUntilAccepted()
 	lu.assertTrue(popup.shown)
 	local lines = FillLines(popup)
 	lu.assertItemsEquals(lines, {
-		"Thrainn, group 1|Windfury", "|Tremor (replaces stoneskin)", "|Mana Spring",
-		"Mira, group 2|graceofair", "|Tremor (replaces Strength of Earth)", "|Mana Spring",
-		"|", "Not enough shamans for:|", "|Strength of Earth", "|Tremor, group 3", "|Mana Spring, group 3",
+		"Thrainn, group 1|Windfury",
+		"|Tremor (replaces stoneskin)",
+		"|Mana Spring",
+		"Mira, group 2|graceofair",
+		"|Mana Spring",
+		"|",
+		"Not enough shamans for:|",
+		"|Tremor: groups 2, 3",
+		"|Mana Spring: group 3",
 	})
 	lu.assertEquals(ns.Group.Shown().plan:Totem("Mira Vale", "earth"), "strength")
 	Click(popup.cancel)
@@ -348,13 +455,14 @@ function TestEncounters:testFillGapsChangesNothingUntilAccepted()
 	Click(fill)
 	Click(popup.accept)
 	lu.assertFalse(popup.shown)
-	lu.assertEquals(ns.Group.Shown().plan:Totem("Mira Vale", "earth"), "tremor")
+	lu.assertEquals(ns.Group.Shown().plan:Totem("Mira Vale", "earth"), "strength")
+	lu.assertEquals(ns.Group.Shown().plan:Totem("Thrainn Mysticae", "earth"), "tremor")
 	lu.assertEquals(Chip(strip, "windfury").coverage.state, "covered")
 	Click(fill)
 	lu.assertEquals(FillLines(popup)[1], ns.L.FILL_NOTHING .. "|")
 	lu.assertFalse(popup.accept.enabled)
 	Pick(ns, nil)
-	lu.assertFalse(popup.shown)
+	lu.assertFalse(popup.shown, "the basic totems are covered")
 	lu.assertNotNil(c)
 end
 
@@ -374,6 +482,72 @@ function TestEncounters:testFillGapsFollowsChangesMadeWhileItIsOpen()
 	Click(fill.popup.accept)
 	lu.assertEquals(ns.Group.Shown().plan:Totem("Mira Vale", "air"), "windfury")
 	lu.assertEquals(ns.Group.Shown().plan:Totem("Thrainn Mysticae", "air"), "graceofair")
+end
+
+function TestEncounters:testFillRecommendedCheckbox()
+	local c, ns = Raid()
+	local fill = TotemMootFrame.tabs[1].panel.fill
+	local popup, checkbox = fill.popup, fill.popup.recommended
+	local function Tick(checked)
+		checkbox:SetChecked(checked)
+		Click(checkbox)
+	end
+	Pick(ns, 3346)
+	Click(fill)
+	lu.assertTrue(checkbox:GetChecked(), "by default")
+	lu.assertStrContains(table.concat(FillLines(popup), "\n"), "Tremor")
+
+	Tick(nil)
+	lu.assertIs(ns.Options.Get("fillRecommended"), false)
+	lu.assertEquals(FillLines(popup), { "Thrainn, group 1|Windfury", "|Strength of Earth", "Mira, group 2|graceofair" })
+	lu.assertTrue(popup.accept.enabled, "no delay after the player's own click")
+	Click(popup.cancel)
+	Click(fill)
+	lu.assertFalse(checkbox:GetChecked(), "remembered the next time it opens")
+	lu.assertEquals(#popup.changes, 3)
+
+	ns.Group.Edit("Thrainn Mysticae", "air", "windfury")
+	lu.assertEquals(#popup.changes, 2, "stays Basic only when the board changes")
+	for _, callback in ipairs(c.timers) do
+		callback()
+	end
+	Click(popup.accept)
+	lu.assertTrue(fill.enabled, "other recommended totems are missing")
+	Click(fill)
+	lu.assertEquals(FillLines(popup), { ns.L.FILL_BASIC_COMPLETE .. "|" })
+	lu.assertFalse(popup.accept.enabled)
+
+	ns.Options.Set("fillRecommended", true) -- as from the options page
+	lu.assertTrue(checkbox:GetChecked())
+	lu.assertTrue(#popup.changes > 0)
+	lu.assertTrue(popup.accept.enabled)
+end
+
+function TestEncounters:testFillGapsLeavesOutShamansWhoDoNotFollow()
+	local _, ns = Raid()
+	local popup = TotemMootFrame.tabs[1].panel.fill.popup
+	Pick(ns, 3344) -- Ancient of Decay
+	ns.Group.Edit("Mira Vale", "earth", "strength")
+	ns.Group.Edit("Mira Vale", "water", "diseasecleansing")
+	ns.Group.Edit("Mira Vale", "fire", "flametongue")
+	ns.Group.Shown().notFollowing["Mira Vale"] = { ["Someone Else"] = true }
+	Click(TotemMootFrame.tabs[1].panel.fill)
+	lu.assertNotStrContains(table.concat(FillLines(popup), "\n"), ns.L.FILL_LEFT_OUT)
+	lu.assertStrContains(table.concat(FillLines(popup), "\n"), "Mira, group 2")
+
+	ns.Group.Shown().notFollowing["Mira Vale"] = { ["Thrainn Mysticae"] = true }
+	ns.Group.NotifyChanged()
+	local lines = FillLines(popup)
+	lu.assertEquals({ lines[#lines - 1], lines[#lines] }, { ns.L.FILL_LEFT_OUT .. "|", "|Mira" })
+	lu.assertTrue(#popup.changes > 0)
+	for _, change in ipairs(popup.changes) do
+		lu.assertEquals(change.shaman.name, "Thrainn Mysticae")
+		lu.assertNotEquals(change.to, "strength", "Mira's still counts")
+		lu.assertNotEquals(change.to, "windfury", "would clash with Mira's Flametongue")
+	end
+
+	ns.Group.Edit("Mira Vale", "air", "windfury")
+	lu.assertEquals(ns.Group.Shown().plan:Totem("Mira Vale", "air"), "windfury", "still possible by hand")
 end
 
 function TestEncounters:testAMemberFillsOnlyTheirOwnGaps()
@@ -398,12 +572,18 @@ end
 function TestEncounters:testBoardButtonsChangeManySlots()
 	local c, ns = Raid()
 	local bulk = TotemMootFrame.tabs[1].panel.bulk
-	local unset, fill, clear, confirm = bulk.unsetAll, bulk.fillOwn, bulk.clearOwn, bulk.confirm
-	lu.assertEquals({ unset.enabled, fill.enabled, clear.enabled }, { false, true, false }, "only what would do something")
+	local unset, fill, clear = bulk.unsetAll, bulk.fillOwn, bulk.clearOwn
+	lu.assertEquals(
+		{ unset.enabled, fill.enabled, clear.enabled },
+		{ false, true, false },
+		"only what would do something"
+	)
 	ns.Group.Edit("Mira Vale", "air", "windfury")
 
 	local redraws = 0
-	ns.Group.OnChange(function() redraws = redraws + 1 end)
+	ns.Group.OnChange(function()
+		redraws = redraws + 1
+	end)
 	Click(fill)
 	lu.assertEquals(redraws, 1)
 	lu.assertEquals(Choices(ns, "Mira Vale"), "windfury,,,")
@@ -413,28 +593,12 @@ function TestEncounters:testBoardButtonsChangeManySlots()
 
 	Click(fill)
 	Click(unset)
-	lu.assertTrue(confirm.shown)
-	lu.assertStrContains(confirm.text.text_, "8")
-	lu.assertEquals(Choices(ns, "Mira Vale"), "windfury,,,", "not before it's confirmed")
-	Click(confirm.cancel)
-	lu.assertEquals(Choices(ns, "Mira Vale"), "windfury,,,")
-	Click(unset)
-	ns.Group.Edit("Mira Vale", "fire", nil)
-	lu.assertStrContains(confirm.text.text_, "7", "kept up to date")
-	ns.Group.SetPreview(ns.Preview.Create())
-	lu.assertFalse(confirm.shown, "not for another plan")
-	ns.Group.SetPreview(nil)
-
-	Pick(ns, 3346)
-	local fillPopup = TotemMootFrame.tabs[1].panel.fill.popup
-	Click(TotemMootFrame.tabs[1].panel.fill)
-	Click(unset)
-	lu.assertFalse(fillPopup.shown, "one at a time")
-	Click(confirm.accept)
-	lu.assertFalse(confirm.shown)
-	lu.assertNil(c.popup, "asked in our own window")
+	lu.assertNil(c.popup, "Undo brings them back, so it doesn't ask first")
 	lu.assertEquals(Choices(ns, "Mira Vale"), "none,none,none,none")
 	lu.assertFalse(unset.enabled)
+	Click(TotemMootFrame.tabs[1].panel.undo)
+	lu.assertEquals(Choices(ns, "Mira Vale"), "windfury,,,")
+	lu.assertEquals(Choices(ns, "Thrainn Mysticae"), ",,,")
 end
 
 function TestEncounters:testAMembersButtonsChangeOnlyTheirOwnSlots()
@@ -526,18 +690,19 @@ function TestEncounters:testBossesKilledThisResetAreMarked()
 	}
 	Click(strip.picker)
 	lu.assertEquals(c.raidInfoRequests, 1)
-	lu.assertTrue(Line(strip, "Chillhowl").killed.shown)
-	lu.assertFalse(Line(strip, "Elder Tangleclaw").killed.shown)
-	lu.assertFalse(Line(strip, "Bandalar, Summit Guardian").killed.shown, "that lockout has expired")
-	lu.assertFalse(Line(strip, ns.L.ENCOUNTER_CLEAR).killed.shown)
+	lu.assertTrue(Line(strip, "Chillhowl").strike.shown)
+	lu.assertEquals(Line(strip, "Chillhowl").strike.width, 6 * #"Chillhowl" + 2, "as long as the name")
+	lu.assertFalse(Line(strip, "Elder Tangleclaw").strike.shown)
+	lu.assertFalse(Line(strip, "Bandalar, Summit Guardian").strike.shown, "that lockout has expired")
+	lu.assertFalse(Line(strip, ns.L.ENCOUNTER_CLEAR).strike.shown)
 	lu.assertEquals(Highlighted(strip), "Elder Tangleclaw", "starts at the first one alive")
 
 	-- The game answers later. The highlighted line must not change when it does.
 	Press(strip, "DOWN")
 	c.lockouts[1].killed[3486] = true -- Elder Tangleclaw
 	strip.popup.scripts.OnEvent(strip.popup, "UPDATE_INSTANCE_INFO")
-	lu.assertTrue(Line(strip, "Elder Tangleclaw").killed.shown)
-	lu.assertEquals(Highlighted(strip), "Khalith the Dreadspinner")
+	lu.assertTrue(Line(strip, "Elder Tangleclaw").strike.shown)
+	lu.assertEquals(Highlighted(strip), "Khalith and Broodweaver Arrax")
 
 	-- An encounter that has been killed can still be found and selected.
 	strip.popup.search:SetText("chillhowl")
@@ -546,7 +711,11 @@ function TestEncounters:testBossesKilledThisResetAreMarked()
 	strip.popup.search.scripts.OnEnterPressed(strip.popup.search)
 	lu.assertEquals(strip.picker.text_, "Chillhowl")
 	Click(strip.picker)
-	lu.assertEquals(Highlighted(strip), "Khalith the Dreadspinner", "the chosen boss is dead, so start at the next")
+	lu.assertEquals(
+		Highlighted(strip),
+		"Khalith and Broodweaver Arrax",
+		"the chosen boss is dead, so start at the next"
+	)
 end
 
 local ONYXIA, WILD_KING = "Creature-0-1-249-5-10184-0000", "Creature-0-1-2981-5-250079-0000"
@@ -579,14 +748,18 @@ function TestEncounters:testOpeningTheBoardPicksTheTargetedBoss()
 	c.target, c.targetIsDead = ONYXIA, true
 	lu.assertEquals(Reopen(), "The Wild King", "already beaten")
 	c.targetIsDead = false
-	issecretvalue = function(value) return value == ONYXIA end
+	issecretvalue = function(value)
+		return value == ONYXIA
+	end
 	lu.assertEquals(Reopen(), "The Wild King", "hidden by the game")
-	issecretvalue = function() return false end
+	issecretvalue = function()
+		return false
+	end
 	lu.assertEquals(Reopen(), "Onyxia")
 end
 
 function TestEncounters:testTheFirstTimeTheBoardOpensAlsoPicksTheTarget()
-	for rank, expected in pairs({ [0] = "Choose an encounter", [1] = "Onyxia", [2] = "Onyxia" }) do
+	for rank, expected in pairs({ [0] = "Choose an Encounter", [1] = "Onyxia", [2] = "Onyxia" }) do
 		local c, ns = shaman.Start(function(c)
 			c.group = { { first = "Thrainn", surname = "Mysticae", class = "SHAMAN", rank = rank, group = 1 } }
 			c.inGroup, c.inRaid, c.me = true, true, c.group[1]
@@ -605,7 +778,9 @@ function TestEncounters:testFillGapsIsOffWhenEverythingIsCovered()
 	})
 	local fill = TotemMootFrame.tabs[1].panel.fill
 	local tip
-	GameTooltip.AddLine = function(_, text) tip = text end
+	GameTooltip.AddLine = function(_, text)
+		tip = text
+	end
 	Pick(ns, 3346)
 	lu.assertTrue(fill.enabled)
 	Click(fill)
@@ -625,10 +800,163 @@ function TestEncounters:testFillGapsIsOffWhenEverythingIsCovered()
 	lu.assertTrue(fill.enabled, "a new gap")
 	fill.scripts.OnEnter(fill)
 	lu.assertEquals(tip, ns.L.FILL_TIP)
-	Pick(ns, nil)
-	lu.assertFalse(fill.enabled)
+end
+
+--- Without an encounter, the board shows the basic totems and Fill Gaps fills them.
+function TestEncounters:testBasicTotemsNeedNoEncounter()
+	local c, ns, strip = Raid()
+	local panel = TotemMootFrame.tabs[1].panel
+	local fill, popup = panel.fill, panel.fill.popup
+	lu.assertEquals(Shown(strip), { "windfury", "graceofair", "strength" })
+	lu.assertTrue(fill.enabled)
+	Click(fill)
+	lu.assertEquals(popup.title.text_, ns.L.FILL_TITLE_BASIC)
+	lu.assertFalse(popup.recommended.enabled, "there is nothing else to fill")
+	local tip = {}
+	GameTooltip.AddLine = function(_, text)
+		tip[#tip + 1] = text
+	end
 	fill.scripts.OnEnter(fill)
-	lu.assertEquals(tip, ns.L.FILL_TIP_PICK)
+	lu.assertEquals(tip, { ns.L.FILL_TIP_BASIC, ns.L.FILL_TIP_PICK })
+	lu.assertEquals(FillLines(popup), { "Thrainn, group 1|Windfury", "|Strength of Earth", "Mira, group 2|graceofair" })
+	Click(popup.accept)
+	lu.assertFalse(fill.enabled)
+	for _, chip in ipairs(strip.chips) do
+		lu.assertEquals(chip.coverage.state, "covered")
+	end
+
+	Pick(ns, 3346)
+	Click(fill)
+	lu.assertTrue(popup.recommended.enabled)
+	lu.assertEquals(popup.title.text_, ns.L.FILL_TITLE:format("Kathris the Haunted"))
+
+	c.group, c.inGroup, c.inRaid = {}, false, false
+	Pick(ns, nil)
+	c:Fire("GROUP_ROSTER_UPDATE")
+	lu.assertEquals(Shown(strip), {}, "nothing is missing when the player is alone")
+end
+
+--- Entering a raid never changes the board, whether or not the addon knows its encounters.
+function TestEncounters:testEnteringARaidChangesNothing()
+	for _, selected in ipairs({ 0, 1084 }) do
+		local c, ns, strip = Raid()
+		ns.Options.Set("selectHovered", true)
+		ns.Options.Set("selectNext", true)
+		Pick(ns, selected > 0 and selected or nil)
+		ns.Group.Edit("Mira Vale", "air", "windfury")
+		local picker, chips, choices = strip.picker.text_, Shown(strip), Choices(ns, "Mira Vale")
+		for _, instance in ipairs({ 9999, 3052 }) do -- one the addon doesn't know, and The Barrow Deeps
+			c.instance, c.difficulty, c.zone = instance, 242, "Somewhere New"
+			c.target = "Creature-0-1-9999-1-123456-0000"
+			c.mouseover = c.target
+			c:Fire("PLAYER_ENTERING_WORLD", false, false)
+			c:Fire("UPDATE_MOUSEOVER_UNIT")
+			c:Fire("ENCOUNTER_START", 987654, "Someone New", 242, 20)
+			c:Fire("ENCOUNTER_END", 987654, "Someone New", 242, 20, 1, {})
+			ns.Window.Toggle()
+			ns.Window.Toggle()
+			lu.assertEquals(strip.picker.text_, picker)
+			lu.assertEquals(Shown(strip), chips)
+			lu.assertEquals(Choices(ns, "Mira Vale"), choices)
+		end
+	end
+end
+
+--- Each group-only totem is above the column of its element. Several of one element share the column.
+function TestEncounters:testGroupTotemsLineUpWithTheirColumns()
+	local _, ns = Raid()
+	local list = TotemMootFrame.tabs[1].panel.list
+	ns.Options.Set("totemsByGroup", true)
+	local mostShared = 0
+	for id in pairs(ns.Encounters.byId) do
+		Pick(ns, id)
+		local cells, sharing, right = {}, {}, {}
+		for _, cell in ipairs(list.rows[1].cells) do
+			cells[cell.element] = cell
+		end
+		for _, chip in ipairs(list.headings[1].chips) do
+			if chip.shown then
+				local element = ns.Totems.byKey[chip.advice.keys[1]].element
+				local first, last = cells[element].point[2], cells[element].point[2] + cells[element].width
+				lu.assertTrue(chip.point[2] >= (right[element] or first), "no overlap")
+				right[element] = chip.point[2] + chip.width
+				lu.assertTrue(right[element] <= last, "inside the column")
+				local margin = chip.icon.point[2]
+				lu.assertTrue(
+					margin + chip.icon.width <= chip.width + chip.mark.point[2] - chip.mark.width,
+					"the icon and the mark don't overlap"
+				)
+				sharing[element] = sharing[element] or {}
+				table.insert(sharing[element], chip.label.text_)
+			end
+		end
+		for _, labels in pairs(sharing) do
+			mostShared = math.max(mostShared, #labels)
+			lu.assertEquals(labels[1] ~= "", #labels == 1, "only a totem with the column to itself has a name")
+		end
+	end
+	lu.assertEquals(mostShared, 3)
+end
+
+function TestEncounters:testATotemFlashesWhenItIsAssignedOrUnassigned()
+	local _, ns, strip = Raid()
+	Pick(ns, 3346)
+	local tremor, windfury = Chip(strip, "tremor"), Chip(strip, "windfury")
+	local flashes = {}
+	for name, chip in pairs({ tremor = tremor, windfury = windfury }) do
+		local color
+		chip.glow.SetColorTexture = function(_, red, green)
+			color = red > green and "red" or "green"
+		end
+		chip.flash.Play = function()
+			flashes[#flashes + 1] = name .. " " .. color
+		end
+	end
+	local function Flashes()
+		local all = flashes
+		flashes = {}
+		return all
+	end
+	ns.Group.NotifyChanged()
+	lu.assertEquals(Flashes(), {}, "not when an encounter is selected")
+	ns.Group.Edit("Mira Vale", "earth", "tremor")
+	lu.assertEquals(Flashes(), { "tremor green" }, "also if other groups still lack it")
+	ns.Group.Edit("Mira Vale", "air", "windfury")
+	lu.assertEquals(Flashes(), { "windfury green" })
+	ns.Group.Edit("Thrainn Mysticae", "air", "windfury")
+	ns.Group.NotifyChanged()
+	lu.assertEquals(Flashes(), {}, "a second one is a problem")
+
+	ns.Group.Edit("Thrainn Mysticae", "air", nil)
+	lu.assertEquals(Flashes(), {}, "the raid still has the other one")
+	ns.Group.Edit("Mira Vale", "fire", "flametongue")
+	ns.Group.Edit("Mira Vale", "air", "graceofair")
+	ns.Group.NotifyChanged()
+	lu.assertEquals(Flashes(), {}, "the raid still has the alternative")
+	ns.Group.Edit("Mira Vale", "fire", nil)
+	lu.assertEquals(Flashes(), { "windfury red" })
+	ns.Group.Edit("Mira Vale", "earth", nil)
+	lu.assertEquals(Flashes(), { "tremor red" })
+
+	for _, totem in ipairs({ "tremor", false }) do
+		ns.Window.Toggle()
+		ns.Group.Edit("Mira Vale", "earth", totem or nil)
+		ns.Window.Toggle()
+		lu.assertEquals(Flashes(), {}, "not for changes made while the window was closed")
+	end
+	Pick(ns, nil)
+	ns.Group.Edit("Mira Vale", "earth", "tremor")
+	Pick(ns, 1084)
+	lu.assertEquals(Flashes(), {})
+end
+
+function TestEncounters:testATotemToAvoidDoesNotFlash()
+	local _, ns, strip = Raid()
+	Pick(ns, 3344) -- Ancient of Decay
+	local chip = Chip(strip, "diseasecleansing")
+	ns.Group.Edit("Mira Vale", "water", "diseasecleansing")
+	ns.Group.Edit("Mira Vale", "water", nil)
+	lu.assertNil(chip.flash.plays, "removing it is what the board asks for")
 end
 
 function TestEncounters:testPointingAtABossSelectsItWhenTurnedOn()

@@ -8,7 +8,7 @@ The current version is a release candidate for 1.0.0.
 
 Type `/moot` to open the window. It has two tabs:
 
-- **Raid Board** shows the assignments. The leader and assistants can change them for every shaman. Shamans can change their own and can let guild members, friends and trusted players change them too. Select an encounter to see which recommended totems are assigned.
+- **Moot Board** shows the assignments. The leader and assistants can change them for every shaman. Shamans can change their own and can let guild members, friends and trusted players change them too. Select an encounter to see which recommended totems are assigned.
 - **My Macros** is for shamans. Choose your preferred totems, then turn on the macros and the Call spell you want the addon to manage. They are all off by default, and nothing is changed during combat. You can also choose whose assignments to follow, and pause them.
 
 | Command | Action |
@@ -18,7 +18,7 @@ Type `/moot` to open the window. It has two tabs:
 | `/moot status` | Print the version and group status |
 | `/moot help` | List the commands |
 
-`/totemmoot` works the same way as `/moot`. You can also set a key under **Options > Keybindings**. The addon's settings are under **Options > AddOns > Totem Moot** and on the gear button of the raid board.
+`/totemmoot` works the same way as `/moot`. You can also set a key under **Options > Keybindings**. The addon's settings are under **Options > AddOns > Totem Moot** and on the gear buttons of the Moot Board and My Macros.
 
 ## Reporting a problem
 

@@ -27,8 +27,10 @@ end
 
 function TestMacros:testSequenceText()
 	self:OptIn("sequence")
-	lu.assertEquals(self.client:Macro("Moot Sequence"),
-		"#showtooltip\n/castsequence reset=combat/15 Windfury Totem, Strength of Earth Totem")
+	lu.assertEquals(
+		self.client:Macro("Moot Sequence"),
+		"#showtooltip\n/castsequence reset=combat/15 Windfury Totem, Strength of Earth Totem"
+	)
 end
 
 function TestMacros:testANewChoiceUpdatesTheMacroOnce()
@@ -171,7 +173,9 @@ end
 function TestMacros:testLongNamesDropTheTooltipThenGiveUp()
 	local text = self.ns.MacroText
 	local name = ("x"):rep(245)
-	self.ns.Spells.Name = function() return name end
+	self.ns.Spells.Name = function()
+		return name
+	end
 	lu.assertEquals(text.For("earth"), "/cast " .. name)
 	name = ("x"):rep(250)
 	local body, reason = text.For("earth")

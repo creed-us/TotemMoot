@@ -256,7 +256,7 @@ function TestTrust:testAGuildMemberCanAssignWithoutARank()
 	lu.assertTrue(self.raid:Edit("Pal", "Sham", "air", nil))
 	lu.assertTrue(self.raid:Edit("Pal", "Sham", "earth", ""))
 	self.raid:Run(5)
-	lu.assertEquals(self:Choices("Lead"), "none  none none", "slots can be cleared and set to Own choice")
+	lu.assertEquals(self:Choices("Lead"), "none  none none", "slots can be cleared and set to Own Choice")
 	lu.assertFalse(self.raid:Edit("Pal", "Sham", "earth", ""), "nothing to change")
 
 	self:Follow("followInRaid", "leader")
@@ -299,6 +299,126 @@ function TestTrust:testOnlyTheShamansOwnFriendsListCounts()
 	lu.assertNil(pal.ns.Group.Unanswered())
 	self.raid:Run(10)
 	lu.assertEquals(self:Choices("Lead"), "windfury none none none")
+	lu.assertNil(pal.ns.Group.Unanswered())
+end
+
+-------------------------------------------------------------------------------
+-- Assignments by someone the shaman doesn't follow
+-------------------------------------------------------------------------------
+
+--- Only the leader and assistants can still ask for a totem.
+function TestTrust:testWhoCanAssignAShamanWhoDoesNotFollowThem()
+	local pal = self:JoinPal()
+	self:Follow("followInRaid")
+	for _, first in ipairs({ "Lead", "Assist" }) do
+		lu.assertTrue(self.raid.players[first].ns.Group.CanEdit("Sham Three"), first)
+	end
+	lu.assertFalse(pal.ns.Group.CanEdit("Sham Three"))
+	lu.assertFalse(self.raid:Edit("Pal", "Sham", "air", "windfury"))
+	lu.assertTrue(self.raid:Edit("Lead", "Sham", "air", "windfury"))
+	self.raid:Run(5)
+	for _, first in ipairs({ "Lead", "Assist", "Sham", "Pal" }) do
+		lu.assertEquals(self:Choices(first), "windfury none none none", first)
+	end
+	lu.assertTrue(self:SeenByLead("Lead One"))
+	lu.assertEquals(self:Used(), "grounding")
+	lu.assertEquals(self.sham.client.chat, {})
+end
+
+function TestTrust:testTheyDoNotChangeWhatTheMacrosUse()
+	self:Follow("followInRaid", "assistants")
+	self.sham.ns.Loadout.SetManaged("air", true)
+	self.raid:Edit("Assist", "Sham", "air", "windfury")
+	self.raid:Edit("Sham", "Sham", "earth", "tremor")
+	self.raid:Run(5)
+	local chat = #self.sham.client.chat
+	self.raid:Edit("Lead", "Sham", "air", "graceofair")
+	self.raid:Edit("Lead", "Sham", "earth", "strength")
+	self.raid:Run(5)
+	lu.assertEquals(self:Choices("Sham"), "graceofair strength none none", "the board shows what the leader wants")
+	lu.assertEquals({ self.sham.ns.Loadout.Current("air") }, { "windfury", "Assist Two" })
+	lu.assertEquals({ self.sham.ns.Loadout.Current("earth") }, { "tremor", "Sham Three" })
+	lu.assertStrContains(self.sham.client.macros[1].body, "Windfury")
+	self.raid:Edit("Lead", "Sham", "air", nil)
+	self.raid:Run(5)
+	lu.assertEquals(self:Used(), "windfury", "clearing the slot doesn't change it either")
+	lu.assertEquals(#self.sham.client.chat, chat)
+
+	self.raid:Reload("Sham")
+	self.raid:Run(SETTLE)
+	self.sham = self.raid.players.Sham
+	lu.assertEquals(self:Used("air"), "windfury", "kept after a reload")
+	lu.assertEquals(self:Used("earth"), "tremor")
+
+	self.raid:Edit("Assist", "Sham", "air", "grounding")
+	self.raid:Run(5)
+	self.raid:Edit("Lead", "Sham", "air", "graceofair")
+	self.raid:Run(5)
+	lu.assertEquals(self:Used("air"), "grounding", "the assistant's latest one")
+	self:Follow("followInRaid", "leader", "assistants")
+	lu.assertEquals(self:Used("air"), "graceofair")
+	lu.assertEquals(self:Used("earth"), "strength")
+
+	self.raid:Leave("Sham")
+	self.raid:Run(5)
+	lu.assertEquals(self.sham.ns.Settings.character.group.replaced, {})
+	lu.assertEquals(self:Used("air"), "grounding", "the preference")
+	lu.assertNil(self:Used("earth"))
+end
+
+--- An assignment that was replaced by someone the shaman followed at the time doesn't come back.
+function TestTrust:testOldAssignmentsDoNotComeBack()
+	self.raid:Edit("Assist", "Sham", "air", "windfury")
+	self.raid:Run(5)
+	self.raid:Edit("Lead", "Sham", "air", "graceofair")
+	self.raid:Run(5)
+	self:Follow("followInRaid", "assistants")
+	lu.assertEquals(self:Used(), "grounding")
+end
+
+function TestTrust:testChangesDuringAPause()
+	self:Follow("followInRaid", "leader")
+	self.raid:Edit("Sham", "Sham", "air", "windwall")
+	self.raid:Run(5)
+	self.sham.ns.Trust.SetPaused(true)
+	self.raid:Edit("Lead", "Sham", "air", "windfury")
+	self.raid:Run(5)
+	lu.assertEquals(self:Used(), "windwall", "their own change on the board still counts")
+	self.raid:Edit("Assist", "Sham", "air", "graceofair")
+	self.raid:Run(5)
+	lu.assertEquals(self:Used(), "windwall")
+	self.sham.ns.Trust.SetPaused(false)
+	lu.assertEquals(self:Used(), "windfury", "the leader is followed, the assistant isn't")
+end
+
+--- Choosing the totem that is already in the slot accepts it.
+function TestTrust:testAcceptingWhatSomeoneAskedFor()
+	self:Follow("followInRaid", "assistants")
+	self.raid:Edit("Lead", "Sham", "air", "windfury")
+	self.raid:Run(5)
+	lu.assertEquals(self:Used(), "grounding")
+	lu.assertFalse(self.raid:Edit("Lead", "Sham", "air", "windfury"), "the leader can't insist")
+	lu.assertTrue(self.raid:Edit("Sham", "Sham", "air", "windfury"))
+	self.raid:Run(5)
+	lu.assertEquals({ self.sham.ns.Loadout.Current("air") }, { "windfury", "Sham Three" })
+	lu.assertFalse(self:SeenByLead("Sham Three"))
+	lu.assertFalse(self.raid:Edit("Sham", "Sham", "air", "windfury"), "nothing left to change")
+
+	self.raid:Edit("Lead", "Sham", "earth", "tremor")
+	self.raid:Run(5)
+	lu.assertTrue(self.raid:Edit("Assist", "Sham", "earth", "tremor"), "someone they follow confirms it")
+	self.raid:Run(5)
+	lu.assertEquals({ self.sham.ns.Loadout.Current("earth") }, { "tremor", "Assist Two" })
+	lu.assertStrContains(self.sham.client.chat[#self.sham.client.chat], "Assist Two")
+
+	local pal = self:JoinPal()
+	self:Follow("followInRaid", "trusted")
+	self:List("players", "Pal Four", true)
+	self.raid:Edit("Lead", "Sham", "water", "manaspring")
+	self.raid:Run(5)
+	lu.assertTrue(self.raid:Edit("Pal", "Sham", "water", "manaspring"))
+	self.raid:Run(5)
+	lu.assertEquals({ self.sham.ns.Loadout.Current("water") }, { "manaspring", "Pal Four" })
 	lu.assertNil(pal.ns.Group.Unanswered())
 end
 
@@ -553,8 +673,13 @@ function TestTrust:testManyRefusedNamesStillFitInOneMessage()
 		refused[index] = ("Longfirstname Longsurname%s"):format(("x"):rep(index))
 	end
 	local function Encode(names)
-		return codec.EncodeHello({ known = known, follows = true, refused = names, version = "1.0.0-rc1",
-			openTo = { guild = true, friends = true } })
+		return codec.EncodeHello({
+			known = known,
+			follows = true,
+			refused = names,
+			version = "1.0.0-rc1",
+			openTo = { guild = true, friends = true },
+		})
 	end
 	local hello = Encode(refused)
 	lu.assertTrue(#hello <= 255)

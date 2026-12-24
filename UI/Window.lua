@@ -153,6 +153,11 @@ function Window.Toggle(tab)
 	end
 end
 
+--- True while the player can see the Moot Board.
+function Window.IsBoardOpen()
+	return window ~= nil and window:IsShown() and window.current == TAB_INDEX.board
+end
+
 function Window.ShowBoard()
 	Window.Open("board")
 end

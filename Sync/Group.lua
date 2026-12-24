@@ -40,7 +40,8 @@ local CHANNELS = { RAID = true, PARTY = true, INSTANCE_CHAT = true }
 --- Stands for a version whose messages this one can't read.
 Group.INCOMPATIBLE = "incompatible"
 
---- The data shown on the raid board: { roster, plan, known, notFollowing, versions, openTo }.
+--- The data shown on the Moot Board: { roster, plan, known, notFollowing, versions, openTo }, and
+-- `steps` and `undone`, the changes that can be undone and redone; see Sync/History.lua.
 -- `live` is the real group. `preview` is the example raid from /moot test, which is never sent, saved or
 -- used for macros.
 local live = {
@@ -111,17 +112,43 @@ local function CanPropose(name)
 	return shaman ~= nil and shaman.online and openTo ~= nil and ns.Trust.IsOpenToMe(name, openTo)
 end
 
+--- True if a shaman doesn't follow whoever assigned this slot, but does follow `by`. Assigning the
+-- same totem again is then a change, because the shaman's macros start to use it.
+local function TakesOver(group, name, element, by)
+	local cell = group.plan:Cell(name, element)
+	return cell ~= nil
+		and cell.by ~= by
+		and Group.IgnoresAssignments(name, cell.by, group)
+		and not Group.IgnoresAssignments(name, by, group)
+end
+
+--- Call after one of this character's assignments has changed. `previous` is the one before. If the
+-- player doesn't follow whoever made the change, the previous one is kept, because their macros
+-- still use it.
+local function KeepReplaced(element, previous)
+	local replaced = ns.Settings.character.group.replaced
+	if ns.Trust.Follows(live.plan:Cell(live.roster.me, element).by) then
+		replaced[element] = nil
+	elseif previous then
+		replaced[element] = replaced[element] or {}
+		replaced[element][previous.by] = previous
+	end
+end
+
 --- Stores a change made on this client. Returns false if it changes nothing.
 local function StoreEdit(group, name, element, choice, by)
 	local before = {}
 	for other, cell in pairs(group.plan.rows[name] or {}) do
 		before[other] = cell -- cells are replaced rather than modified, so copying the references is enough
 	end
-	if not group.plan:Set(name, element, choice, by, GetServerTime()) then
+	if not group.plan:Set(name, element, choice, by, GetServerTime(), TakesOver(group, name, element, by)) then
 		return false
 	end
 	if group == live then
 		agreed.rows[name] = agreed.rows[name] or before
+		if name == live.roster.me then
+			KeepReplaced(element, before[element])
+		end
 	end
 	return true
 end
@@ -234,13 +261,17 @@ local function MyHello(known)
 	local isFollowing = not ns.Trust.IgnoresEveryone()
 	local openTo = ns.Trust.OpenTo()
 	local messages = Codec.EncodeTrusted(openTo)
-	table.insert(messages, 1, Codec.EncodeHello({
-		known = known,
-		follows = isFollowing,
-		refused = isFollowing and ns.Trust.Refused() or {},
-		openTo = openTo,
-		version = ns.Version.MINE,
-	}))
+	table.insert(
+		messages,
+		1,
+		Codec.EncodeHello({
+			known = known,
+			follows = isFollowing,
+			refused = isFollowing and ns.Trust.Refused() or {},
+			openTo = openTo,
+			version = ns.Version.MINE,
+		})
+	)
 	return messages
 end
 
@@ -273,8 +304,8 @@ end
 -- Assignments for this character
 -------------------------------------------------------------------------------
 
---- Returns the totem the group assigned to this character for an element and who assigned it, or
--- nil if nothing is assigned. Trust.Follows tells whether it is used.
+--- Returns the totem assigned to this character on the board for an element and who assigned it, or
+-- nil if nothing is assigned. The player may not follow whoever that is.
 function Group.MyAssignment(element)
 	if not listening or not live.roster.me then
 		return nil
@@ -282,6 +313,28 @@ function Group.MyAssignment(element)
 	local key = live.plan:Totem(live.roster.me, element)
 	if key then
 		return key, live.plan:Cell(live.roster.me, element).by
+	end
+	return nil
+end
+
+--- Returns the assigned totem that this character's macros use for an element and who assigned it,
+-- or nil if they use the player's preference. It comes from the latest change by someone the
+-- player follows. Someone they don't follow may have changed the slot on the board since then.
+function Group.MyFollowedAssignment(element)
+	if not listening or not live.roster.me then
+		return nil
+	end
+	local latest = live.plan:Cell(live.roster.me, element)
+	if latest and not ns.Trust.Follows(latest.by) then
+		latest = nil
+		for _, cell in pairs(ns.Settings.character.group.replaced[element] or {}) do
+			if ns.Trust.Follows(cell.by) and Assignments.IsNewer(cell, latest) then
+				latest = cell
+			end
+		end
+	end
+	if latest and Totems.byKey[latest.totem] then
+		return latest.totem, latest.by
 	end
 	return nil
 end
@@ -307,8 +360,7 @@ local function PrintNotice()
 	local changes, editors = {}, {}
 	for _, element in ipairs(Totems.ELEMENTS) do
 		local cell = live.plan:Cell(me, element)
-		local isDifferent = before[element] ~= nil
-			and before[element] ~= (live.plan:Totem(me, element) or false)
+		local isDifferent = before[element] ~= nil and before[element] ~= (Group.MyFollowedAssignment(element) or false)
 		if cell and isDifferent and cell.by ~= me and ns.Trust.Follows(cell.by) then
 			if not changes[cell.by] then
 				changes[cell.by] = {}
@@ -322,7 +374,7 @@ local function PrintNotice()
 	end
 end
 
---- Stores the totem as it was before another player's change and schedules the announcement. The
+--- Stores the assigned totem in use before another player's change and schedules the announcement. The
 -- short delay combines changes made in quick succession into one chat message.
 local function NoteMyChange(element, previousKey)
 	if not noticeBefore then
@@ -352,7 +404,7 @@ local function OnProposal(sender, message)
 	end
 	local changed = false
 	for element, choice in pairs(message.choices) do
-		local previousKey = live.plan:Totem(me, element)
+		local previousKey = Group.MyFollowedAssignment(element)
 		if StoreEdit(live, me, element, choice, sender.name) then
 			NoteMyChange(element, previousKey)
 			changed = true
@@ -391,13 +443,15 @@ local function OnRow(sender, message)
 	local latestAllowed = GetServerTime() + MAX_CLOCK_AHEAD
 	for element, cell in pairs(message.cells) do
 		if cell.at <= latestAllowed then
-			local previousKey = live.plan:Totem(message.name, element)
+			local previous = live.plan:Cell(message.name, element)
+			local previousKey = mine and Group.MyFollowedAssignment(element)
 			if agreed.rows[message.name] then
 				agreed:Merge(message.name, element, cell)
 			end
 			if live.plan:Merge(message.name, element, cell) then
 				changed = true
 				if mine then
+					KeepReplaced(element, previous)
 					NoteMyChange(element, previousKey)
 				end
 			elseif Assignments.IsNewer(live.plan:Cell(message.name, element), cell) then
@@ -431,8 +485,7 @@ local function OnRow(sender, message)
 end
 
 local function OnMessage(_, prefix, text, channel, senderName)
-	if prefix ~= Transport.PREFIX or not CHANNELS[channel]
-		or issecretvalue(text) or issecretvalue(senderName) then
+	if prefix ~= Transport.PREFIX or not CHANNELS[channel] or issecretvalue(text) or issecretvalue(senderName) then
 		return
 	end
 	local sender = Roster.Resolve(live.roster, senderName)
@@ -495,8 +548,11 @@ function Group.CheckHello()
 	helloCheckScheduled = true
 	C_Timer.After(2, function()
 		helloCheckScheduled = false
-		if listening and sentHello
-			and table.concat(MyHello(MyKnownTotems()), "\n") ~= table.concat(sentHello, "\n") then
+		if
+			listening
+			and sentHello
+			and table.concat(MyHello(MyKnownTotems()), "\n") ~= table.concat(sentHello, "\n")
+		then
 			SendHello()
 			ns.Apply.Request()
 		end
@@ -562,6 +618,16 @@ local function Join()
 	end
 end
 
+--- Discards everything saved about the group.
+local function ForgetPlan()
+	live.plan:Clear()
+	agreed:Clear()
+	ns.Settings.character.group.replaced = {}
+	ns.Settings.character.group.saves = {}
+	live.steps, live.undone = nil, nil
+	ns.Trust.Forget()
+end
+
 local function Leave()
 	listening = false
 	Events.Off("CHAT_MSG_ADDON", OnMessage)
@@ -571,9 +637,7 @@ local function Leave()
 		Events.Off(event, OnFriendsChanged)
 	end
 	Transport.Clear()
-	live.plan:Clear()
-	agreed:Clear()
-	ns.Trust.Forget()
+	ForgetPlan()
 	live.known, live.notFollowing, live.versions, live.openTo = {}, {}, {}, {}
 	firstSeen, pendingShares, demotedAt, proposals, unanswered = {}, {}, {}, {}, nil
 	pendingRequest, rankSignature, sentHello = nil, nil, nil
@@ -659,8 +723,14 @@ local function RefreshRoster()
 		if rankSignature and signature ~= rankSignature then
 			ShareAll(ROSTER_LAG)
 		end
-		if ns.isShaman and (signature ~= rankSignature or live.roster.inRaid ~= before.inRaid
-			or live.roster.isQueued ~= before.isQueued) then
+		if
+			ns.isShaman
+			and (
+				signature ~= rankSignature
+				or live.roster.inRaid ~= before.inRaid
+				or live.roster.isQueued ~= before.isQueued
+			)
+		then
 			Group.CheckHello()
 		end
 		rankSignature = signature
@@ -702,7 +772,8 @@ local function OnEnteringWorld(_, _, reloading)
 
 	local saved = ns.Settings.character.group
 	if not reloading and GetServerTime() - saved.savedAt > KEEP_AFTER_LOGOUT then
-		saved.rows, saved.agreed, saved.editors, saved.guilds = {}, {}, {}, {}
+		saved.rows, saved.agreed, saved.replaced, saved.editors, saved.guilds = {}, {}, {}, {}, {}
+		saved.saves = {}
 	end
 	live.plan = Assignments.New(DropUnknownTotems(saved.rows))
 	agreed = Assignments.New(DropUnknownTotems(saved.agreed))
@@ -712,9 +783,7 @@ local function OnEnteringWorld(_, _, reloading)
 	-- first.
 	C_Timer.After(10, function()
 		if not listening then
-			live.plan:Clear()
-			agreed:Clear()
-			ns.Trust.Forget()
+			ForgetPlan()
 		end
 	end)
 end
@@ -745,7 +814,7 @@ function Group.Start()
 end
 
 -------------------------------------------------------------------------------
--- Functions for the raid board
+-- Functions for the Moot Board
 -------------------------------------------------------------------------------
 
 --- Returns the data to show, for the real group or the example raid: { roster, plan, known,
@@ -785,7 +854,12 @@ local function EditCell(name, element, key)
 	end
 	local choice = key or Assignments.CLEARED
 	local proposed = proposals[name] or {}
-	if (proposed[element] or live.plan:Choice(name, element)) == choice then
+	if
+		proposed[element] == choice
+		or not proposed[element]
+			and live.plan:Choice(name, element) == choice
+			and not TakesOver(live, name, element, live.roster.me)
+	then
 		return false
 	end
 	proposed[element] = choice
@@ -796,16 +870,31 @@ end
 --- Applies several edits, given as an array of { name, element, key }. `key` is a totem key,
 -- Assignments.OWN_CHOICE, or nil to reset the slot. Each shaman's row is sent once and the
 -- window is redrawn once. Returns false if nothing changed.
-function Group.EditAll(edits)
+--
+-- `label` names the change on the Undo button. Without it, the change can't be undone.
+function Group.EditAll(edits, label)
 	local changed, isChanged = {}, {} -- the names in order, and the same names as a set
+	local group, step = Group.Shown(), { label = label }
 	for _, edit in ipairs(edits) do
-		if EditCell(edit.name, edit.element, edit.key) and not isChanged[edit.name] then
-			isChanged[edit.name] = true
-			changed[#changed + 1] = edit.name
+		local from = group.plan:Choice(edit.name, edit.element)
+		if EditCell(edit.name, edit.element, edit.key) then
+			step[#step + 1] = {
+				name = edit.name,
+				element = edit.element,
+				from = from,
+				to = edit.key or Assignments.CLEARED,
+			}
+			if not isChanged[edit.name] then
+				isChanged[edit.name] = true
+				changed[#changed + 1] = edit.name
+			end
 		end
 	end
 	if #changed == 0 then
 		return false
+	end
+	if label then
+		ns.History.Add(group, step)
 	end
 
 	if not Group.IsPreview() then
@@ -826,7 +915,8 @@ end
 
 --- Applies a single edit. See EditAll.
 function Group.Edit(name, element, key)
-	return Group.EditAll({ { name = name, element = element, key = key } })
+	local label = ns.L.TIP_CELL:format(Roster.ShortName(Group.Shown().roster, name), ns.L[element])
+	return Group.EditAll({ { name = name, element = element, key = key } }, label)
 end
 
 --- Returns the name of a shaman who didn't make the change the player last asked for, or nil.
@@ -841,15 +931,18 @@ function Group.LacksAddon(name)
 	if group == preview then
 		return group.known[name] == nil
 	end
-	return group.known[name] == nil and group.versions[name] == nil and name ~= group.roster.me
-		and firstSeen[name] ~= nil and GetTime() - firstSeen[name] >= ADDON_REPLY_TIME
+	return group.known[name] == nil
+		and group.versions[name] == nil
+		and name ~= group.roster.me
+		and firstSeen[name] ~= nil
+		and GetTime() - firstSeen[name] >= ADDON_REPLY_TIME
 end
 
 --- True if this shaman's macros don't use assignments made by `editor`. The second value is the
 -- reason; see Trust.Follows. If `editor` is left out, it stands for the player. In the player's
--- own row, it then stands for everyone else.
-function Group.IgnoresAssignments(name, editor)
-	local group = Group.Shown()
+-- own row, it then stands for everyone else. `group` is the one shown unless it is given.
+function Group.IgnoresAssignments(name, editor, group)
+	group = group or Group.Shown()
 	local me = group.roster.me
 	if editor == name then
 		return false

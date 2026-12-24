@@ -11,29 +11,61 @@ local OWN_CHOICE = ns.Assignments.OWN_CHOICE
 
 -- Four raid groups with a typical layout: Enhancement shamans with melee, Elemental with
 -- casters, and Restoration in the remaining groups. The player is added to the melee group as a
--- healer with nothing assigned. The plan contains one example of each warning:
+-- healer with nothing assigned. The plan contains warnings of every severity:
 --
---   exclusive  Flametongue and Windfury are both assigned
---   duplicate  Strength of Earth is assigned twice
---   unknown    Disease Cleansing is assigned to a healer who hasn't learned it
+--   high    Flametongue and Windfury are both assigned, and Strength of Earth is assigned twice
+--   medium  Disease Cleansing is assigned to a healer who hasn't learned it
+--   low     two shamans in the same group have Tremor
 --
 -- One shaman doesn't follow group assignments and one doesn't have the addon. None of the
 -- shamans has the tank role, which the board also supports.
 local SHAMANS = {
 	-- Melee
-	{ name = "Stormhoof Ashmane", group = 1, role = "DAMAGER", addon = true, ignores = true,
-		air = "windfury", earth = "strength", fire = "searing" },
+	{
+		name = "Stormhoof Ashmane",
+		group = 1,
+		role = "DAMAGER",
+		addon = true,
+		ignores = true,
+		air = "windfury",
+		earth = "strength",
+		fire = "searing",
+	},
 	-- Hunters and more melee
-	{ name = "Tidecaller Reedwind", group = 2, role = "HEALER", addon = true,
-		air = "graceofair", earth = "tremor", water = "manaspring", fire = OWN_CHOICE },
+	{
+		name = "Tidecaller Reedwind",
+		group = 2,
+		role = "HEALER",
+		addon = true,
+		air = "graceofair",
+		earth = "tremor",
+		water = "manaspring",
+		fire = OWN_CHOICE,
+	},
 	-- Casters
-	{ name = "Emberfist Duskhorn", group = 3, rank = Roster.ASSISTANT, role = "DAMAGER", addon = true,
-		air = "grounding", earth = "stoneskin", water = "manaspring", fire = "flametongue" },
+	{
+		name = "Emberfist Duskhorn",
+		group = 3,
+		rank = Roster.ASSISTANT,
+		role = "DAMAGER",
+		addon = true,
+		air = "grounding",
+		earth = "strength",
+		water = "manaspring",
+		fire = "flametongue",
+	},
 	-- Healers
-	{ name = "Rainsong Palehoof", group = 4, role = "HEALER",
-		earth = "strength", water = "poisoncleansing" },
-	{ name = "Galecrest Ironroot", group = 4, role = "HEALER", addon = true, unlearned = "diseasecleansing",
-		earth = "tremor", water = "diseasecleansing", fire = OWN_CHOICE },
+	{ name = "Rainsong Palehoof", group = 4, role = "HEALER", earth = "tremor", water = "poisoncleansing" },
+	{
+		name = "Galecrest Ironroot",
+		group = 4,
+		role = "HEALER",
+		addon = true,
+		unlearned = "diseasecleansing",
+		earth = "tremor",
+		water = "diseasecleansing",
+		fire = OWN_CHOICE,
+	},
 }
 
 --- The encounter selected until the player picks one. The example plan covers part of its

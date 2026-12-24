@@ -21,7 +21,13 @@ end
 function M.New(members, seed)
 	math.randomseed(seed or 1)
 	local raid = setmetatable({
-		clock = 1000000, events = {}, order = 0, members = {}, players = {}, saved = {}, sent = 0,
+		clock = 1000000,
+		events = {},
+		order = 0,
+		members = {},
+		players = {},
+		saved = {},
+		sent = 0,
 	}, M)
 	for _, member in ipairs(members) do
 		raid:Join(member)
@@ -41,8 +47,10 @@ function M:Run(seconds)
 		local nextIndex
 		for index, event in ipairs(self.events) do
 			local best = self.events[nextIndex]
-			if event.at <= finish and (not best or event.at < best.at
-				or event.at == best.at and event.order < best.order) then
+			if
+				event.at <= finish
+				and (not best or event.at < best.at or event.at == best.at and event.order < best.order)
+			then
 				nextIndex = index
 			end
 		end

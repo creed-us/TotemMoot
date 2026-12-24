@@ -42,11 +42,10 @@ function Loadout.SetPick(element, key)
 end
 
 --- Returns the totem in use for an element, and the name of whoever assigned it if it came from
--- the group. The player's own preference is used if nothing is assigned, or if it was assigned by
--- someone whose assignments aren't used.
+-- the group. The player's own preference is used if nobody they follow has assigned one.
 function Loadout.Current(element)
-	local key, by = ns.Group.MyAssignment(element)
-	if key and ns.Trust.Follows(by) then
+	local key, by = ns.Group.MyFollowedAssignment(element)
+	if key then
 		return key, by
 	end
 	return Loadout.Pick(element)

@@ -44,17 +44,27 @@ function M.Start(before)
 	end
 
 	Constants = { MacroConsts = { MAX_CHARACTER_MACROS = 30 } }
-	C_ActionBar = { GetMultiCastBarIndex = function() return 12 end }
+	C_ActionBar = {
+		GetMultiCastBarIndex = function()
+			return 12
+		end,
+	}
 	C_Spell = {
-		GetSpellName = function(id) return names[id] end,
-		GetSpellTexture = function() return 1 end,
+		GetSpellName = function(id)
+			return names[id]
+		end,
+		GetSpellTexture = function()
+			return 1
+		end,
 	}
 	C_SpellBook = {
 		IsSpellKnown = function(id)
 			return c.calls[id] or (SPELLS[id] ~= nil and not c.forgotten[id])
 		end,
 	}
-	GetSpellBaseCooldown = function(id) return COOLDOWNS[id] or 0 end
+	GetSpellBaseCooldown = function(id)
+		return COOLDOWNS[id] or 0
+	end
 	GetMultiCastTotemSpells = function(slot)
 		local list = {}
 		for first, spell in pairs(SPELLS) do
@@ -76,11 +86,15 @@ function M.Start(before)
 	end
 
 	local function Sort()
-		table.sort(c.macros, function(a, b) return a.name < b.name end)
+		table.sort(c.macros, function(a, b)
+			return a.name < b.name
+		end)
 	end
 	GetMacroIndexByName = function(name)
 		for index, macro in ipairs(c.macros) do
-			if macro.name == name then return 120 + index end
+			if macro.name == name then
+				return 120 + index
+			end
 		end
 		return 0
 	end
@@ -88,7 +102,9 @@ function M.Start(before)
 		local macro = c.macros[index - 120]
 		return macro.name, 1, macro.body
 	end
-	GetNumMacros = function() return 0, c.fullMacros and 30 or #c.macros end
+	GetNumMacros = function()
+		return 0, c.fullMacros and 30 or #c.macros
+	end
 	CreateMacro = function(name, _, body, perCharacter)
 		Write()
 		assert(perCharacter, "macros belong to the character")
@@ -102,11 +118,15 @@ function M.Start(before)
 		assert(name == nil and icon == nil, "the player's name and icon are kept")
 		c.macros[index - 120].body = body
 	end
-	PickupMacro = function(index) c.pickedUp = c.macros[index - 120].name end
+	PickupMacro = function(index)
+		c.pickedUp = c.macros[index - 120].name
+	end
 
 	function c:Macro(name)
 		for _, macro in ipairs(self.macros) do
-			if macro.name == name then return macro.body end
+			if macro.name == name then
+				return macro.body
+			end
 		end
 	end
 	function c:SetMacro(name, body)
@@ -116,20 +136,27 @@ function M.Start(before)
 	end
 	function c:DeleteMacro(name)
 		for index = #self.macros, 1, -1 do
-			if self.macros[index].name == name then table.remove(self.macros, index) end
+			if self.macros[index].name == name then
+				table.remove(self.macros, index)
+			end
 		end
 	end
 	--- Opens the game's macro window with one of the player's own macros selected.
 	function c:OpenMacroWindow()
 		self:SetMacro("A mine", "/dance") -- sorts first, so its index doesn't change
-		MacroFrame, MacroPopupFrame, MacroFrameText =
-			client.NewWidget(), client.NewWidget(), client.NewWidget()
+		MacroFrame, MacroPopupFrame, MacroFrameText = client.NewWidget(), client.NewWidget(), client.NewWidget()
 		MacroPopupFrame:Hide()
 		MacroFrameText:SetText("/dance")
-		MacroFrame.GetSelectedIndex = function() return 1 end
-		MacroFrame.GetMacroDataIndex = function(_, index) return 120 + index end
+		MacroFrame.GetSelectedIndex = function()
+			return 1
+		end
+		MacroFrame.GetMacroDataIndex = function(_, index)
+			return 120 + index
+		end
 	end
-	function c:EnterCombat() self.inCombat = true end
+	function c:EnterCombat()
+		self.inCombat = true
+	end
 	function c:LeaveCombat()
 		self.inCombat = false
 		self:Fire("PLAYER_REGEN_ENABLED")

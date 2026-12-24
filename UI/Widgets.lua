@@ -9,6 +9,11 @@ ns.Widgets = Widgets
 Widgets.LOGO = "Interface\\AddOns\\TotemMoot\\Media\\Logo.tga"
 Widgets.EMPTY_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 
+--- Colors for problems on the board, by severity: "high" is red and "medium" is orange. A problem of
+-- low severity has no background color.
+Widgets.PROBLEM_COLOR = { high = { 0.9, 0.15, 0.1, 0.35 }, medium = { 1, 0.6, 0.1, 0.3 } }
+Widgets.PROBLEM_TEXT_COLOR = { high = { 1, 0.3, 0.3 }, medium = { 1, 0.6, 0.2 }, low = { 1, 0.82, 0 } }
+
 --- Adds a tooltip to a frame. `build` is called each time the tooltip opens and adds lines to
 -- GameTooltip.
 function Widgets.SetTooltip(frame, build)
@@ -98,6 +103,19 @@ function Widgets.NewDropdown(parent, x, y, width, buildMenu)
 	return dropdown
 end
 
+--- Creates the gear button in the top right corner of a tab. `tab` is described at Options.SECTIONS.
+function Widgets.NewGearButton(panel, tab)
+	local gear = CreateFrame("DropdownButton", nil, panel, "UIPanelIconDropdownButtonTemplate")
+	gear:SetPoint("TOPRIGHT", -15, -33)
+	gear:SetupMenu(function(_, root)
+		ns.Options.FillMenu(root, tab)
+	end)
+	Widgets.SetTooltip(gear, function()
+		GameTooltip:SetText(ns.L.OPTIONS)
+	end)
+	return gear
+end
+
 --- Returns the text for the button that pauses assignments, in light red, or resumes them, in light
 -- green.
 function Widgets.PauseLabel()
@@ -122,7 +140,12 @@ function Widgets.TotemName(key)
 	return (ns.Spells.DisplayName(key):gsub(ns.L.TOTEM_NAME_ENDING, ""))
 end
 
---- Returns the full name of a choice in the plan: a totem's name, "Own choice" or "Not set".
+--- Returns raid groups as text, such as "group 2" or "groups 2, 3". `groups` is an array of numbers.
+function Widgets.GroupList(groups)
+	return (#groups == 1 and ns.L.GROUPS_ONE or ns.L.GROUPS):format(table.concat(groups, ", "))
+end
+
+--- Returns the full name of a choice in the plan: a totem's name, "Own Choice" or "Not Set".
 function Widgets.ChoiceName(choice)
 	if choice == ns.Assignments.OWN_CHOICE then
 		return ns.L.OWN_CHOICE

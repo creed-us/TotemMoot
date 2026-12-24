@@ -52,14 +52,16 @@ function TestTrustedList:testOpensFromTheGearMenuAndTheOptionsPage()
 	c.optionsPage.buttons[2].click()
 	lu.assertFalse(window:IsVisible())
 
-	ns.Window.ShowBoard()
-	local gear = TotemMootFrame.tabs[1].panel.options
+	ns.Window.Open("macros")
+	local gear = TotemMootFrame.tabs[2].panel.options
 	gear:GenerateMenu()
 	for _, option in ipairs(gear.options) do
-		if option.label == "Trusted Players and Guilds" then option.pick() end
+		if option.label == "Trusted Players and Guilds" then
+			option.pick()
+		end
 	end
 	lu.assertTrue(window:IsVisible())
-	lu.assertTrue(TotemMootFrame:IsVisible(), "the raid board stays open")
+	lu.assertTrue(TotemMootFrame:IsVisible(), "the main window stays open")
 end
 
 function TestTrustedList:testAddingAndRemovingNames()
@@ -166,10 +168,12 @@ function TestTrustedList:testPausingFromBothPlaces()
 	lu.assertTrue(ns.Trust.IsPaused())
 	lu.assertEquals(panel.pause.text_, RESUME)
 	lu.assertEquals(panel.footer.text_, "Assignments are paused. Your macros use your own totems.")
-	lu.assertTrue(TotemMootCharDB.paused)
+	lu.assertTrue(TotemMootCharDB.options.paused)
 
 	local lines = {}
-	GameTooltip.AddLine = function(_, text) lines[#lines + 1] = text end
+	GameTooltip.AddLine = function(_, text)
+		lines[#lines + 1] = text
+	end
 	TotemMootMinimapButton.scripts.OnEnter(TotemMootMinimapButton)
 	lu.assertStrContains(table.concat(lines, "\n"), "Assignments are paused.")
 

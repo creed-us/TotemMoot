@@ -1,23 +1,25 @@
 local _, ns = ...
 
---- Works out the changes offered by Fill gaps. This file makes no game calls.
+--- Works out the changes offered by Fill Gaps. This file makes no game calls.
 --
 -- The encounter's recommendations are turned into a list of needs. A raid-wide totem is one
 -- need; a group-only totem is one need per raid group. A shaman can meet one need per element,
--- so assigning them is a bipartite matching problem. Needs that counter the boss are placed
--- first, and within those, needs that are already met. Placing a need can move an earlier one
--- to another shaman, but never leaves it unmet.
+-- so assigning them is a bipartite matching problem. The basic totems are placed first, then the
+-- totems that counter the boss, then the rest. Within each of these, needs that are already met go
+-- first. Placing a need can move an earlier one to another shaman, but never leaves it unmet.
 --
--- Slots set to Own choice are not changed.
+-- Slots set to Own Choice are not changed. Shamans whose totems can't be changed keep theirs, and those
+-- count for the needs they meet.
+--
+-- If only the basic totems are filled, other recommended totems are kept where they are when there
+-- is room for them, but aren't added or moved.
 --
 -- Shamans are considered for a need in this order:
 --   1. already has the totem
 --   2. the slot is empty, or its totem is unlearned or one to avoid
 --   3. has a second copy of a buff that another shaman covers
---   4. has a totem this encounter doesn't call for (only to counter the boss)
---   5. has a totem recommended on every encounter (only to counter the boss)
---
--- Within each step, shamans who follow group assignments are considered first.
+--   4. has a totem this encounter doesn't call for (only for basic totems and counters)
+--   5. has another recommended totem
 
 local Suggest = {}
 ns.Suggest = Suggest
@@ -35,7 +37,7 @@ local function HasLearned(shaman, key, known)
 end
 
 --- Turns recommendations into an array of needs: { key, element, group (nil if raid-wide),
--- isCounter }. `rejected` is the set of alternatives that may not be used.
+-- isEssential, isCounter }. `rejected` is the set of alternatives that may not be used.
 local function ListNeeds(advice, roster, rejected)
 	local groups, seen = {}, {}
 	for _, member in pairs(roster.members) do
@@ -55,7 +57,10 @@ local function ListNeeds(advice, roster, rejected)
 			end
 			for _, group in ipairs(Encounters.IsPerGroup(entry) and groups or { false }) do
 				needs[#needs + 1] = {
-					key = key, element = Totems.byKey[key].element, group = group or nil,
+					key = key,
+					element = Totems.byKey[key].element,
+					group = group or nil,
+					isEssential = entry.isEssential,
 					isCounter = entry.spells ~= nil,
 				}
 			end
@@ -65,8 +70,7 @@ local function ListNeeds(advice, roster, rejected)
 end
 
 --- Assigns needs to shamans. Totems in `unwanted` are treated as an empty slot. Returns
--- taken[element][name] = need, the unmet needs, the number of counters met, and the number of
--- other needs met.
+-- taken[element][name] = need, and the unmet needs.
 local function Match(needs, shamans, unwanted, context)
 	local plan, known = context.plan, context.known
 	local taken = { air = {}, earth = {}, water = {}, fire = {} }
@@ -83,17 +87,22 @@ local function Match(needs, shamans, unwanted, context)
 		local current = plan:Totem(shaman.name, need.element)
 		if current == need.key then
 			return HELD
-		elseif not context.canEdit(shaman.name)
-			or plan:Choice(shaman.name, need.element) == ns.Assignments.OWN_CHOICE then
+		elseif context.essentialsOnly and not need.isEssential then
+			return nil
+		elseif
+			not context.canEdit(shaman.name) or plan:Choice(shaman.name, need.element) == ns.Assignments.OWN_CHOICE
+		then
 			return nil
 		elseif not current or unwanted[current] or not HasLearned(shaman, current, known) then
 			return EMPTY
 		elseif wanted[current] then
 			local isSpare, totem = false, Totems.byKey[current]
 			for _, other in ipairs(totem.shared and shamans or {}) do
-				isSpare = isSpare or other ~= shaman and HasLearned(other, current, known)
-					and (totem.reach == "raid" or other.group == shaman.group)
-					and plan:Totem(other.name, need.element) == current
+				isSpare = isSpare
+					or other ~= shaman
+						and HasLearned(other, current, known)
+						and (totem.reach == "raid" or other.group == shaman.group)
+						and plan:Totem(other.name, need.element) == current
 			end
 			-- Which copy stays is decided by the matching. The cost only sets the order in
 			-- which shamans are tried.
@@ -102,18 +111,16 @@ local function Match(needs, shamans, unwanted, context)
 		return PICKED
 	end
 
-	--- Tries to place a need, moving others if necessary. `forCounter` is true when this serves
-	-- a counter, including when another need is being moved to make room for one. Only then may
-	-- a player's own pick be replaced. Once a slot has been taken, any need may use it.
-	local function Place(need, visited, forCounter)
+	--- Tries to place a need, moving others if necessary. `isImportant` is true when this serves a
+	-- basic totem or a counter, including when another need is being moved to make room for one.
+	-- Only then may a player's own pick be replaced. Once a slot has been taken, any need may use
+	-- it.
+	local function Place(need, visited, isImportant)
 		local options, holders = {}, taken[need.element]
 		for index, shaman in ipairs(shamans) do
 			local cost = Cost(need, shaman)
-			local mayTake = cost ~= PICKED or forCounter or holders[shaman.name] ~= nil
+			local mayTake = cost ~= PICKED or isImportant or holders[shaman.name] ~= nil
 			if cost and mayTake and not visited[shaman.name] then
-				if context.ignores and context.ignores(shaman.name) then
-					cost = cost + 0.5
-				end
 				options[#options + 1] = { shaman = shaman, cost = cost, index = index }
 			end
 		end
@@ -133,7 +140,7 @@ local function Match(needs, shamans, unwanted, context)
 			local name = option.shaman.name
 			if not visited[name] then
 				visited[name] = true
-				if Place(holders[name], visited, forCounter) then
+				if Place(holders[name], visited, isImportant) then
 					holders[name] = need
 					return true
 				end
@@ -142,15 +149,15 @@ local function Match(needs, shamans, unwanted, context)
 		return false
 	end
 
-	-- Counters go first. Within each kind, needs that are already met go first, so that they
-	-- aren't given up for another need of the same kind.
+	-- Within each kind, needs that are already met go first, so that they aren't given up for another
+	-- need of the same kind.
 	local ordered = {}
 	for index, need in ipairs(needs) do
 		local isHeld = false
 		for _, shaman in ipairs(shamans) do
 			isHeld = isHeld or Cost(need, shaman) == HELD
 		end
-		local rank = (need.isCounter and 0 or 2) + (isHeld and 0 or 1)
+		local rank = (need.isEssential and 0 or need.isCounter and 2 or 4) + (isHeld and 0 or 1)
 		ordered[index] = { need = need, rank = rank, index = index }
 	end
 	table.sort(ordered, function(a, b)
@@ -160,98 +167,94 @@ local function Match(needs, shamans, unwanted, context)
 		return a.index < b.index
 	end)
 
-	local unmet, counters, others = {}, 0, 0
+	local unmet = {}
 	for _, entry in ipairs(ordered) do
 		local need = entry.need
-		if not Place(need, {}, need.isCounter) then
+		local isPlaced = Place(need, {}, need.isEssential or need.isCounter)
+		if not isPlaced and (need.isEssential or not context.essentialsOnly) then
 			unmet[#unmet + 1] = need
-		elseif need.isCounter then
-			counters = counters + 1
-		else
-			others = others + 1
 		end
 	end
-	return taken, unmet, counters, others
+	return taken, unmet
 end
 
---- Runs the matching once with Windfury and once with Flametongue, and returns the better
--- result: `taken`, `unmet`, and the set of totems to remove.
---
--- The totem already in use is kept, unless it has to make room for a counter or the other one
--- allows more counters. The one that isn't used is removed, because the two overwrite each
--- other. If neither is in use, Flametongue is chosen only when it meets more needs, which
--- happens when the Air slot is needed for something else.
+--- Returns the alternative that has to be used because of the totems already assigned, or nil. The
+-- preferred one is never given up. Another one is kept if it is assigned to a shaman whose totems can't
+-- be changed, because the preferred one would clash with it.
+local function FixedAlternative(alternatives, shamans, context)
+	for index, key in ipairs(alternatives) do
+		for _, shaman in ipairs(shamans) do
+			if
+				(index == 1 or not context.canEdit(shaman.name))
+				and HasLearned(shaman, key, context.known)
+				and context.plan:Totem(shaman.name, Totems.byKey[key].element) == key
+			then
+				return key
+			end
+		end
+	end
+	return nil
+end
+
+--- Runs the matching with Windfury. If nobody can place it, tries Flametongue. Returns `taken`,
+-- `unmet`, and the set of totems to remove. The one that isn't used is removed, because the two
+-- overwrite each other.
 local function Best(advice, roster, shamans, avoid, context)
 	local alternatives = {}
 	for _, entry in ipairs(advice) do
 		if #entry.keys > 1 then
-			alternatives = entry.keys
+			alternatives = entry.keys -- in order of preference
 		end
 	end
 
-	local options = {}
-	for index, key in ipairs(alternatives) do
-		local option = { key = key, index = index }
-		for _, shaman in ipairs(shamans) do
-			if HasLearned(shaman, key, context.known)
-				and context.plan:Totem(shaman.name, Totems.byKey[key].element) == key then
-				option.inUse = true
-				option.isLocked = option.isLocked or not context.canEdit(shaman.name)
-			end
-		end
-		options[index] = option
-	end
-	table.sort(options, function(a, b)
-		if a.isLocked ~= b.isLocked then
-			return a.isLocked or false
-		elseif a.inUse ~= b.inUse then
-			return a.inUse or false
-		end
-		return a.index < b.index
-	end)
-
-	local best
-	for _, option in ipairs(options) do
+	--- Runs the matching with one of the alternatives. The fourth value is true if it was placed.
+	local function Try(chosen)
 		local rejected, unwanted = {}, {}
 		for key in pairs(avoid) do
 			unwanted[key] = true
 		end
 		for _, key in ipairs(alternatives) do
-			if key ~= option.key then
+			if key ~= chosen then
 				rejected[key], unwanted[key] = true, true
 			end
 		end
-		local taken, unmet, counters, others = Match(ListNeeds(advice, roster, rejected), shamans, unwanted, context)
-		local isMet = true
+		local taken, unmet = Match(ListNeeds(advice, roster, rejected), shamans, unwanted, context)
+		local isPlaced = true
 		for _, need in ipairs(unmet) do
-			isMet = isMet and need.key ~= option.key
+			isPlaced = isPlaced and need.key ~= chosen
 		end
-		if not best or counters > best.counters
-			or counters == best.counters and others > best.others and not best.stays then
-			best = {
-				taken = taken, unmet = unmet, unwanted = unwanted, counters = counters, others = others,
-				stays = option.inUse and isMet,
-			}
-		end
-		if option.isLocked then
-			break -- this one can't be removed, so the alternative would clash with it
+		return taken, unmet, unwanted, isPlaced
+	end
+
+	local fixed = FixedAlternative(alternatives, shamans, context)
+	for _, key in ipairs(fixed and {} or alternatives) do
+		local taken, unmet, unwanted, isPlaced = Try(key)
+		if isPlaced then
+			return taken, unmet, unwanted
 		end
 	end
-	return best.taken, best.unmet, best.unwanted
+	local taken, unmet, unwanted = Try(fixed or alternatives[1])
+	return taken, unmet, unwanted
 end
 
---- Returns the suggested changes for an encounter from Data/Encounters.lua.
+--- Returns the suggested changes for an encounter from Data/Encounters.lua. If `encounter` is nil,
+-- only the basic totems are filled.
 --
 --   roster, plan, known  described at Group.Shown()
---   canEdit(name)        true if the player may change this shaman's totems
---   ignores(name)        optional; true if this shaman doesn't follow group assignments
+--   canEdit(name)        true if this shaman's totems may be changed
+--   essentialsOnly       optional; true to fill only the basic totems
 --
 -- Returns two arrays:
 --   changes  { shaman, element, from, to }, sorted by shaman. `to` is nil to remove a totem
 --   unmet    { key, group } for each need that can't be met
-function Suggest.Fill(encounter, roster, plan, known, canEdit, ignores)
+function Suggest.Fill(encounter, roster, plan, known, canEdit, essentialsOnly)
 	local advice = Encounters.Advice(encounter)
-	local context = { plan = plan, known = known, canEdit = canEdit, ignores = ignores }
+	local context = {
+		plan = plan,
+		known = known,
+		canEdit = canEdit,
+		essentialsOnly = essentialsOnly,
+	}
 	local shamans = {}
 	for _, shaman in ipairs(roster.shamans) do
 		if shaman.online then
@@ -259,7 +262,8 @@ function Suggest.Fill(encounter, roster, plan, known, canEdit, ignores)
 		end
 	end
 
-	local taken, unmet, unwanted = Best(advice, roster, shamans, encounter.avoid or {}, context)
+	local avoid = encounter and not essentialsOnly and encounter.avoid or {}
+	local taken, unmet, unwanted = Best(advice, roster, shamans, avoid, context)
 
 	local changes = {}
 	for _, shaman in ipairs(shamans) do
