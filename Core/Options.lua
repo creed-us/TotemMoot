@@ -19,7 +19,7 @@ ns.Options = Options
 -- `parent`, its other options are indented below that one, and grayed out while it is off.
 Options.SECTIONS = {
 	{ name = "board", tab = "board", "groupByEffect", "hideUnlearned", "totemsByGroup", "shiftOwnChoice" },
-	{ name = "encounters", tab = "board", "selectHovered", "selectNext", "fillRecommended", "readyCheck" },
+	{ name = "encounters", tab = "board", "selectNext", "fillRecommended", "readyCheck" },
 	{
 		name = "assignments",
 		tab = "macros",
@@ -40,7 +40,7 @@ Options.SECTIONS = {
 		"chimeChannel",
 		"chimeTest",
 	},
-	{ name = "window", tab = "board", "rememberPosition", "minimapButton", "minimapTab" },
+	{ name = "window", tab = "board", "rememberPosition", "lockPosition", "minimapButton", "minimapTab" },
 }
 
 --- Options that aren't in a gear menu, because the tab itself has a control for them.
@@ -50,23 +50,25 @@ local ON_TAB = { paused = true, followInRaid = true, followInGroup = true }
 Options.CHOICES = {
 	chime = { "off", "ready", "broken", "both" },
 	chimeChannel = { "Master", "SFX", "Music", "Ambience", "Dialog" }, -- the game's names
-	-- Sound kit IDs, sorted by label. The player can also enter another ID.
+	-- Sound kit IDs, sorted by label. All of them are in SoundKitEntry of the Forever client. Blizzard's own
+	-- lists, such as CooldownViewerSoundAlertData.lua, also have some that are only in the retail client.
+	-- The player can also enter another ID.
 	chimeSound = {
 		5274,
+		316773,
 		316493,
-		353392,
-		353387,
 		316712,
 		316447,
-		353405,
+		316733,
+		278769,
 		316736,
+		316778,
 		3175,
+		316501,
 		8959,
+		316771,
 		316779,
-		353423,
-		353426,
 		3081,
-		353428,
 	},
 	minimapTab = { "last", "board", "macros" },
 	readyCheck = { "off", "essentials", "all" },

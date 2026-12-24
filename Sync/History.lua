@@ -4,7 +4,7 @@ local _, ns = ...
 -- restored.
 --
 -- Undo reverses the player's own last change, one step at a time, and Redo makes it again. A slot
--- that someone else has changed since then is left alone. A new change discards what could be redone.
+-- that someone else has changed or locked since then is left alone. A new change discards what could be redone.
 --
 -- A totem set is a copy of the whole plan. One is saved when an encounter starts and when the player
 -- closes the board. Restoring a set brings back a plan that someone else has changed. Like any other
@@ -46,7 +46,7 @@ local function Last(group, isRedo)
 		for _, change in ipairs(steps[index]) do
 			if
 				change.from ~= change.to
-				and Group.CanEdit(change.name)
+				and Group.CanAssign(change.name, change.element)
 				and group.plan:Choice(change.name, change.element) == (isRedo and change.from or change.to)
 			then
 				step[#step + 1] = change
@@ -180,8 +180,9 @@ function History.Changes(save)
 	local group, edits = Group.Shown(), {}
 	for _, shaman in ipairs(group.roster.shamans) do
 		local row = save.rows[shaman.name]
-		for _, element in ipairs(row and Group.CanEdit(shaman.name) and ELEMENTS or {}) do
-			if group.plan:Choice(shaman.name, element) ~= row[element] then
+		for _, element in ipairs(row and ELEMENTS or {}) do
+			local isDifferent = row and group.plan:Choice(shaman.name, element) ~= row[element]
+			if isDifferent and Group.CanAssign(shaman.name, element) then
 				edits[#edits + 1] = { name = shaman.name, element = element, key = row[element] }
 			end
 		end

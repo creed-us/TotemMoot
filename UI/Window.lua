@@ -27,13 +27,20 @@ local function SavePosition()
 	ns.Settings.account.windowPosition = { left = window:GetLeft(), top = window:GetTop() }
 end
 
-ns.Options.OnChange("rememberPosition", function(isOn)
-	if not isOn then
-		ns.Settings.account.windowPosition = nil
-	elseif window then
-		SavePosition()
-	end
-end)
+--- True if the window opens where it was last time. A locked window does too.
+local function KeepsPosition()
+	return ns.Options.Get("rememberPosition") or ns.Options.Get("lockPosition")
+end
+
+for _, option in ipairs({ "rememberPosition", "lockPosition" }) do
+	ns.Options.OnChange(option, function()
+		if not KeepsPosition() then
+			ns.Settings.account.windowPosition = nil
+		elseif window then
+			SavePosition()
+		end
+	end)
+end
 
 local function SelectTab(index)
 	window.current = index
@@ -101,12 +108,14 @@ local function CreateWindow()
 	window:SetClampedToScreen(true)
 	window:RegisterForDrag("LeftButton")
 	window:SetScript("OnDragStart", function(self)
-		self:StartMoving()
+		if not ns.Options.Get("lockPosition") then
+			self:StartMoving()
+		end
 	end)
 	window:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
 		self:SetUserPlaced(false) -- otherwise the game may restore the position by itself
-		if ns.Options.Get("rememberPosition") then
+		if KeepsPosition() then
 			SavePosition()
 		end
 	end)
@@ -132,7 +141,8 @@ local function CreateWindow()
 end
 
 --- Opens the window on `tab`, "board" or "macros". If `tab` is anything else, or isn't available
--- to this character, the window opens on the last tab used.
+-- to this character, the window opens on the last tab used. It opens in the center of the screen unless its
+-- position is kept.
 function Window.Open(tab)
 	if not window then
 		CreateWindow()
@@ -140,6 +150,10 @@ function Window.Open(tab)
 	local index = TAB_INDEX[tab]
 	if index and tabs[index] then
 		SelectTab(index)
+	end
+	if not window:IsShown() and not KeepsPosition() then
+		window:ClearAllPoints()
+		window:SetPoint("CENTER")
 	end
 	window:Show()
 end

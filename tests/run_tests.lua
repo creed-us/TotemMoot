@@ -21,6 +21,7 @@ local SPECS = {
 	"encounters_spec",
 	"suggest_spec",
 	"history_spec",
+	"locks_spec",
 	"readycheck_spec",
 	"chime_spec",
 	"addon_spec",

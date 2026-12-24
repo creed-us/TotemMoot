@@ -8,8 +8,8 @@ local _, ns = ...
 -- totems that counter the boss, then the rest. Within each of these, needs that are already met go
 -- first. Placing a need can move an earlier one to another shaman, but never leaves it unmet.
 --
--- Slots set to Own Choice are not changed. Shamans whose totems can't be changed keep theirs, and those
--- count for the needs they meet.
+-- Slots set to Own Choice are not changed. Totems in slots that can't be changed stay, and count for the
+-- needs they meet.
 --
 -- If only the basic totems are filled, other recommended totems are kept where they are when there
 -- is room for them, but aren't added or moved.
@@ -90,7 +90,8 @@ local function Match(needs, shamans, unwanted, context)
 		elseif context.essentialsOnly and not need.isEssential then
 			return nil
 		elseif
-			not context.canEdit(shaman.name) or plan:Choice(shaman.name, need.element) == ns.Assignments.OWN_CHOICE
+			not context.canEdit(shaman.name, need.element)
+			or plan:Choice(shaman.name, need.element) == ns.Assignments.OWN_CHOICE
 		then
 			return nil
 		elseif not current or unwanted[current] or not HasLearned(shaman, current, known) then
@@ -179,15 +180,16 @@ local function Match(needs, shamans, unwanted, context)
 end
 
 --- Returns the alternative that has to be used because of the totems already assigned, or nil. The
--- preferred one is never given up. Another one is kept if it is assigned to a shaman whose totems can't
--- be changed, because the preferred one would clash with it.
+-- preferred one is never given up. Another one is kept if it is in a slot that can't be changed, because the
+-- preferred one would clash with it.
 local function FixedAlternative(alternatives, shamans, context)
 	for index, key in ipairs(alternatives) do
+		local element = Totems.byKey[key].element
 		for _, shaman in ipairs(shamans) do
 			if
-				(index == 1 or not context.canEdit(shaman.name))
+				(index == 1 or not context.canEdit(shaman.name, element))
 				and HasLearned(shaman, key, context.known)
-				and context.plan:Totem(shaman.name, Totems.byKey[key].element) == key
+				and context.plan:Totem(shaman.name, element) == key
 			then
 				return key
 			end
@@ -240,9 +242,9 @@ end
 --- Returns the suggested changes for an encounter from Data/Encounters.lua. If `encounter` is nil,
 -- only the basic totems are filled.
 --
---   roster, plan, known  described at Group.Shown()
---   canEdit(name)        true if this shaman's totems may be changed
---   essentialsOnly       optional; true to fill only the basic totems
+--   roster, plan, known     described at Group.Shown()
+--   canEdit(name, element)  true if this slot may be changed
+--   essentialsOnly          optional; true to fill only the basic totems
 --
 -- Returns two arrays:
 --   changes  { shaman, element, from, to }, sorted by shaman. `to` is nil to remove a totem
@@ -272,7 +274,7 @@ function Suggest.Fill(encounter, roster, plan, known, canEdit, essentialsOnly)
 			local need = taken[element][shaman.name]
 			if need and need.key ~= from then
 				changes[#changes + 1] = { shaman = shaman, element = element, from = from, to = need.key }
-			elseif not need and from and unwanted[from] and canEdit(shaman.name) then
+			elseif not need and from and unwanted[from] and canEdit(shaman.name, element) then
 				changes[#changes + 1] = { shaman = shaman, element = element, from = from }
 			end
 		end

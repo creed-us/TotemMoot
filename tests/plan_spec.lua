@@ -252,6 +252,7 @@ function TestPlan:testHello()
 	local known = { strength = true, windfury = true }
 	local function Resend(hello)
 		hello.follows, hello.refused, hello.version = true, {}, "1.0.0"
+		hello.locked = hello.locked or {}
 		return codec.Decode(codec.EncodeHello(hello))
 	end
 	lu.assertEquals(Resend({ known = known, openTo = {} }).known, known)
@@ -265,6 +266,32 @@ function TestPlan:testHello()
 		lu.assertEquals(Resend({ known = known, openTo = openTo }).openTo, openTo)
 	end
 	lu.assertEquals(codec.Decode("1H:8075").openTo, { guild = false, friends = false }, "from beta2")
+
+	for _, locked in ipairs({ {}, { water = "manaspring" }, { air = "", earth = "strength", fire = "searing" } }) do
+		lu.assertEquals(Resend({ known = known, openTo = {}, locked = locked }).locked, locked)
+	end
+	lu.assertEquals(codec.Decode("1H:8075;lock=w99999,x5675,a5675;v1.0.0").locked, { water = "", air = "" })
+	lu.assertEquals(codec.Decode("1H:8075;v1.0.0").locked, {})
+end
+
+--- A locked slot has the shaman's own choice, and the assignment under it isn't lost.
+function TestPlan:testLocks()
+	local plan = self.plan
+	plan:Set("Mira", "air", "windfury", "Lead", 1)
+	plan:SetLocks("Mira", { air = "grounding", earth = "" })
+	lu.assertEquals(plan:Totem("Mira", "air"), "grounding")
+	lu.assertEquals(plan:Choice("Mira", "earth"), "")
+	lu.assertNil(plan:Totem("Mira", "earth"))
+	lu.assertTrue(plan:IsLocked("Mira", "earth"))
+	lu.assertFalse(plan:IsLocked("Mira", "fire"))
+	lu.assertFalse(plan:IsLocked("Bran", "air"))
+	lu.assertTrue(plan:Merge("Mira", "air", { totem = "graceofair", by = "Lead", at = 2 }))
+	lu.assertEquals(plan:Totem("Mira", "air"), "grounding")
+	plan:SetLocks("Mira", nil)
+	lu.assertEquals(plan:Totem("Mira", "air"), "graceofair")
+	plan:SetLocks("Mira", { air = "grounding" })
+	plan:Clear()
+	lu.assertEquals(plan:Choice("Mira", "air"), self.ns.Assignments.CLEARED)
 end
 
 function TestPlan:testTrustedNames()

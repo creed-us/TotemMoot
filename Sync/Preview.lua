@@ -17,7 +17,7 @@ local OWN_CHOICE = ns.Assignments.OWN_CHOICE
 --   medium  Disease Cleansing is assigned to a healer who hasn't learned it
 --   low     two shamans in the same group have Tremor
 --
--- One shaman doesn't follow group assignments and one doesn't have the addon. None of the
+-- One shaman doesn't follow group assignments, one has locked Mana Spring and one doesn't have the addon. None of the
 -- shamans has the tank role, which the board also supports.
 local SHAMANS = {
 	-- Melee
@@ -40,6 +40,7 @@ local SHAMANS = {
 		air = "graceofair",
 		earth = "tremor",
 		water = "manaspring",
+		locks = { water = "manaspring" },
 		fire = OWN_CHOICE,
 	},
 	-- Casters
@@ -101,6 +102,7 @@ function Preview.Create()
 				plan:Set(name, element, entry[element], index % 2 == 0 and "Emberfist Duskhorn" or me, now - index * 95)
 			end
 		end
+		plan:SetLocks(name, entry.locks)
 		notFollowing[name] = entry.ignores
 		if entry.addon then
 			known[name] = {}

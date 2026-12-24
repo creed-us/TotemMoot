@@ -391,9 +391,6 @@ function M.New()
 	-- guild. A player's GUID is their name.
 	client.friends = {}
 	UnitGUID = function(unit)
-		if unit == "target" or unit == "mouseover" then
-			return client[unit]
-		end
 		local member = Member(unit)
 		return member and "Player-" .. member.first .. " " .. member.surname
 	end
@@ -422,16 +419,6 @@ function M.New()
 	}
 	ReadyCheckFrame = M.NewWidget()
 	ReadyCheckFrame:Hide()
-	UnitIsDead = function()
-		return client.targetIsDead == true
-	end
-	strsplit = function(separator, text)
-		local parts = {}
-		for part in text:gmatch("[^" .. separator .. "]+") do
-			parts[#parts + 1] = part
-		end
-		return unpack(parts)
-	end
 	GetServerTime = function()
 		return math.floor(client.now)
 	end

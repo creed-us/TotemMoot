@@ -10,7 +10,7 @@ ns.Settings = Settings
 
 --- Increase this when the layout of the saved data changes, and add an upgrade step for the old
 -- layout.
-Settings.SCHEMA = 3
+Settings.SCHEMA = 4
 
 --- Core/Options.lua describes how options work.
 Settings.DEFAULT_OPTIONS = {
@@ -20,7 +20,6 @@ Settings.DEFAULT_OPTIONS = {
 	shiftOwnChoice = false, -- shift-click a slot on the Moot Board to set Own Choice
 	announceChanges = true, -- print a chat message when someone changes this character's totems
 	ignoreQueued = true, -- don't use assignments made in battlegrounds
-	selectHovered = false, -- select a boss when the leader or an assistant points at it
 	selectNext = false, -- select the next boss when the selected one dies
 	fillRecommended = true, -- Fill Gaps suggests all recommended totems; if off, only the basic ones
 	-- "essentials" or "all" lists missing totems during a ready check; "essentials" is shown as Basic
@@ -30,6 +29,7 @@ Settings.DEFAULT_OPTIONS = {
 	chimeVolume = 50, -- percent
 	chimeChannel = "Master",
 	rememberPosition = false, -- open the window where it was last time
+	lockPosition = false, -- the window can't be dragged
 	minimapButton = false,
 	minimapTab = "last", -- the tab the minimap button opens; see Options.CHOICES
 }
@@ -48,7 +48,7 @@ local ACCOUNT_DEFAULTS = {
 	trusted = { players = {}, guilds = {} }, -- [name in lowercase] = name; see Core/Trust.lua
 	-- encounter: ID of the encounter selected on the Moot Board, or nil
 	minimapAngle = 200, -- degrees, counterclockwise from the right
-	-- windowPosition: { left, top }, saved only if the "rememberPosition" option is on
+	-- windowPosition: { left, top }, saved only if "rememberPosition" or "lockPosition" is on
 }
 
 -- With these defaults the addon doesn't write any macro or Call: `manage` is empty and
@@ -57,6 +57,7 @@ local CHARACTER_DEFAULTS = {
 	schema = Settings.SCHEMA,
 	order = { "air", "earth", "water", "fire" },
 	picks = {}, -- [element] = totem key, or nil for no preference
+	locked = {}, -- [element] = true if nobody else may change that slot
 	manage = {}, -- [macro kind] = true if the player has turned that macro on
 	notInSequence = {}, -- [element] = true if left out of the sequence macro
 	sequenceReset = "combat/15",
@@ -87,6 +88,9 @@ function Settings.ApplyDefaults(saved, defaults)
 	return saved
 end
 
+--- The sounds that 1.0.0-rc2 offered although the game doesn't have them.
+local MISSING_SOUNDS = { 353387, 353392, 353405, 353423, 353426, 353428 }
+
 --- Converts data saved by an older version.
 local function Upgrade(saved)
 	if type(saved) ~= "table" or saved.schema == Settings.SCHEMA then
@@ -105,6 +109,12 @@ local function Upgrade(saved)
 		saved.options = saved.options or {}
 		saved.options.paused = saved.paused
 		saved.paused = nil
+	end
+	if saved.options then
+		saved.options.selectHovered = nil -- an option up to 1.0.0-rc2
+		if tContains(MISSING_SOUNDS, saved.options.chimeSound) then
+			saved.options.chimeSound = nil
+		end
 	end
 	saved.schema = Settings.SCHEMA
 end

@@ -7,7 +7,8 @@ local _, ns = ...
 --   1H:8071,8512;v1.0.0   hello: the sender is a shaman and knows these totems. ";own" is added
 --                         if they don't follow group assignments, or ";not=Name,Name" if they
 --                         don't follow certain editors. ";open=guild,friends" is added if their
---                         guild members or friends may change their totems without a rank
+--                         guild members or friends may change their totems without a rank.
+--                         ";lock=w5675,a0" lists the slots they have locked, with their totems
 --   1T:p=Name,Name        follows a hello: these members of the group may also change the sender's
 --   1T:g=Guild,Guild      totems, and so may members of these guilds
 --   1P:Mira Vale:e,8075   proposal: asks a shaman to change their own row. Only that shaman acts
@@ -58,12 +59,22 @@ function Codec.EncodeRequest(version)
 	return VERSION .. "Q:v" .. version
 end
 
+--- Returns the number sent for a choice: a spell ID, or one of the codes above.
+local function ChoiceNumber(choice)
+	if choice == Assignments.OWN_CHOICE then
+		return OWN_CHOICE_CODE
+	end
+	local totem = Totems.byKey[choice]
+	return totem and totem.spell or CLEARED_CODE
+end
+
 --- `hello` has the same fields as a decoded one, except that `refused` is an array:
 --
 --   known    set of totem keys
 --   follows  true if the player follows group assignments
 --   refused  the editors they make an exception for
 --   openTo   { guild, friends }: who may change their totems without a rank
+--   locked   [element] = choice, for the slots they have locked
 --   version
 function Codec.EncodeHello(hello)
 	local spells = {}
@@ -78,7 +89,16 @@ function Codec.EncodeHello(hello)
 			open[#open + 1] = kind
 		end
 	end
-	local ending = (#open > 0 and ";open=" .. table.concat(open, ",") or "") .. ";v" .. hello.version
+	local locked = {}
+	for _, element in ipairs(Totems.ELEMENTS) do
+		if hello.locked[element] then
+			locked[#locked + 1] = LETTER[element] .. ChoiceNumber(hello.locked[element])
+		end
+	end
+	local ending = (#open > 0 and ";open=" .. table.concat(open, ",") or "")
+		.. (#locked > 0 and ";lock=" .. table.concat(locked, ",") or "")
+		.. ";v"
+		.. hello.version
 
 	if hello.follows and #hello.refused == 0 then
 		return start .. ending
@@ -88,15 +108,6 @@ function Codec.EncodeHello(hello)
 		names = ";own"
 	end
 	return start .. names .. ending
-end
-
---- Returns the number sent for a choice: a spell ID, or one of the codes above.
-local function ChoiceNumber(choice)
-	if choice == Assignments.OWN_CHOICE then
-		return OWN_CHOICE_CODE
-	end
-	local totem = Totems.byKey[choice]
-	return totem and totem.spell or CLEARED_CODE
 end
 
 --- Returns a row as an array of messages. More than one is needed only when long names exceed
@@ -158,6 +169,13 @@ local function DecodeVersion(body)
 	return ns.Version.Clean((";" .. body):match(";v([^;]*)") or UNNUMBERED_VERSION)
 end
 
+--- Returns the choice for a number sent by another client, or nil if it isn't valid for the
+-- element. An unknown spell ID comes from a newer version of the addon.
+local function DecodeChoice(element, number)
+	local totem = bySpell[tonumber(number)]
+	return CHOICE[number] or totem and totem.element == element and totem.key or nil
+end
+
 local function DecodeHello(body)
 	local spells, extra = body:match("^([^;]*)(.*)$")
 	local message = { kind = "hello", known = {}, version = DecodeVersion(extra) }
@@ -182,6 +200,15 @@ local function DecodeHello(body)
 	for _, kind in ipairs(OPEN_TO) do
 		message.openTo[kind] = open:find("," .. kind .. ",", 1, true) ~= nil
 	end
+
+	message.locked = {}
+	for letter, number in (extra:match(";lock=([^;]*)") or ""):gmatch("(%a)(%d+)") do
+		local element = ELEMENT[letter]
+		if element then
+			-- A totem this version doesn't know is still locked.
+			message.locked[element] = DecodeChoice(element, number) or Assignments.OWN_CHOICE
+		end
+	end
 	return message
 end
 
@@ -203,13 +230,6 @@ local function DecodeTrusted(body)
 		end
 	end
 	return nil
-end
-
---- Returns the choice for a number sent by another client, or nil if it isn't valid for the
--- element. An unknown spell ID comes from a newer version of the addon.
-local function DecodeChoice(element, number)
-	local totem = bySpell[tonumber(number)]
-	return CHOICE[number] or totem and totem.element == element and totem.key or nil
 end
 
 local function DecodeRow(body)

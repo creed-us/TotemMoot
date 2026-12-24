@@ -10,6 +10,12 @@ local _, ns = ...
 -- `totem` is a totem key, OWN_CHOICE if the editor left the slot to the shaman, or CLEARED if
 -- the slot was reset. A CLEARED cell means the same as no cell. It is stored so that an older
 -- assignment arriving late can't undo the reset.
+--
+-- locks[shaman][element] = totem key or OWN_CHOICE
+--
+-- A shaman can lock a slot. It then has the choice in `locks`, whatever `rows` says. Only the shaman's own
+-- client shares its locks, so there is nothing to merge. An assignment that was made before the slot was
+-- locked is kept in `rows` and shows again when it is unlocked.
 
 local Assignments = {}
 ns.Assignments = Assignments
@@ -20,9 +26,20 @@ Assignments.CLEARED = "none"
 
 --- `rows` is used directly, not copied. Pass a saved table to keep the saved data up to date.
 function Assignments.New(rows)
-	return setmetatable({ rows = rows or {} }, Assignments)
+	return setmetatable({ rows = rows or {}, locks = {} }, Assignments)
 end
 
+--- Sets a shaman's locked slots: [element] = totem key or OWN_CHOICE, or nil for none.
+function Assignments:SetLocks(name, choices)
+	self.locks[name] = choices
+end
+
+function Assignments:IsLocked(name, element)
+	local choices = self.locks[name]
+	return choices ~= nil and choices[element] ~= nil
+end
+
+--- Returns the last assignment made in a slot, even if the shaman has locked it since.
 function Assignments:Cell(name, element)
 	local row = self.rows[name]
 	return row and row[element]
@@ -30,6 +47,9 @@ end
 
 --- Returns the totem key, OWN_CHOICE, or CLEARED if the slot isn't set.
 function Assignments:Choice(name, element)
+	if self:IsLocked(name, element) then
+		return self.locks[name][element]
+	end
 	local cell = self:Cell(name, element)
 	return cell and cell.totem or Assignments.CLEARED
 end
@@ -94,4 +114,5 @@ function Assignments:Clear()
 	for name in pairs(self.rows) do
 		self.rows[name] = nil
 	end
+	self.locks = {}
 end

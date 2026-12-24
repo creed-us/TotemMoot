@@ -278,15 +278,16 @@ function TestGroup:testHelloCanBeReadByOlderVersions()
 		follows = false,
 		refused = {},
 		openTo = { guild = true, friends = true },
+		locked = { water = "manaspring", air = "" },
 		version = "1.0.0-rc1",
 	})
-	local spells = {}
+	local spells = {} -- also has the locked totem, which that version takes for a learned one
 	for number in hello:match("^1H:?(.*)$"):gmatch("%d+") do
 		if isSpell[tonumber(number)] then
 			spells[#spells + 1] = number
 		end
 	end
-	lu.assertEquals(spells, { "8075", "8512" })
+	lu.assertEquals(spells, { "8075", "8512", "5675" })
 	lu.assertFalse(codec.Decode(hello).follows)
 	lu.assertTrue(codec.Decode("1H:8075,8512").follows, "and theirs by us")
 	lu.assertEquals(codec.EncodeRequest("1.0.0"):match("^(%d)(%u):?(.*)$"), "1")
@@ -369,7 +370,8 @@ local function OpenToGuild(raid)
 end
 
 --- Makes random edits, rank changes, reloads and, if `canDisconnect` is true, disconnects. In
--- every other raid, members without a rank can also edit the shamans who have the addon. If
+-- every other raid, members without a rank can also edit the shamans who have the addon. Those shamans
+-- also lock and unlock slots. If
 -- `isPatient` is true, players who have just reloaded or come back aren't given the lead, and
 -- don't change ranks as leader, until they have had time to receive the plan. Calls `check` for
 -- each raid when all messages have been delivered.
@@ -385,7 +387,7 @@ local function RunRandomRaids(canDisconnect, isPatient, check)
 
 	-- To run more seeds: SEEDS=1000-1999 lua tests/run_tests.lua -p Random
 	local first, last = (os.getenv("SEEDS") or "1-60"):match("(%d+)-(%d+)")
-	local edits, proposals = 0, 0
+	local edits, proposals, locks = 0, 0, 0
 	for seed = tonumber(first), tonumber(last) do
 		local raid = NewRaid(seed)
 		if seed % 2 == 0 then
@@ -400,6 +402,12 @@ local function RunRandomRaids(canDisconnect, isPatient, check)
 		for _ = 1, 60 do
 			local who = names[math.random(#names)]
 			local action = math.random(canDisconnect and 22 or 20)
+			if raid.players[who] and raid:Member(who).class == "SHAMAN" and math.random() < 0.15 then
+				local element, ns = elements[math.random(4)], raid.players[who].ns
+				ns.Loadout.SetPick(element, totems[element][math.random(#totems[element])])
+				ns.Group.SetMyLock(element, math.random() < 0.6)
+				locks = locks + 1
+			end
 			if not raid.players[who] then
 				if action > 14 then
 					raid:Reconnect(who)
@@ -443,6 +451,7 @@ local function RunRandomRaids(canDisconnect, isPatient, check)
 	end
 	lu.assertTrue(edits > (last - first + 1) * 10, "the raids must be busy enough to prove something")
 	lu.assertTrue(proposals > (last - first + 1) * 3, "and members without a rank must take part")
+	lu.assertTrue(locks > (last - first + 1) * 3, "and slots must be locked")
 end
 
 function TestGroup:testRandomRaidsAlwaysEndInAgreement()

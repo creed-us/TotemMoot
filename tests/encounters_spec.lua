@@ -66,10 +66,6 @@ function TestEncounters:testDataIsSound()
 	end
 	lu.assertEquals(total, 23)
 	for id, encounter in pairs(ns.Encounters.byId) do
-		lu.assertTrue(#encounter.npcs > 0)
-		for _, npc in ipairs(encounter.npcs) do
-			lu.assertIs(ns.Encounters.byNPC[npc], encounter, "each creature belongs to one encounter")
-		end
 		for key in pairs(encounter.avoid or {}) do
 			lu.assertNotNil(ns.Totems.byKey[key])
 			lu.assertNil((encounter.counters or {})[key], "not both recommended and avoided: " .. id)
@@ -718,59 +714,6 @@ function TestEncounters:testBossesKilledThisResetAreMarked()
 	)
 end
 
-local ONYXIA, WILD_KING = "Creature-0-1-249-5-10184-0000", "Creature-0-1-2981-5-250079-0000"
-
-function TestEncounters:testOpeningTheBoardPicksTheTargetedBoss()
-	local c, ns, strip = Raid()
-	c.target = ONYXIA
-	lu.assertNil(ns.Settings.account.encounter, "not while the board is open")
-	ns.Window.Toggle()
-	ns.Window.Toggle()
-	lu.assertEquals(strip.picker.text_, "Onyxia")
-
-	c.target = WILD_KING
-	Click(TotemMootFrameTab2)
-	lu.assertEquals(strip.picker.text_, "Onyxia")
-	Click(TotemMootFrameTab1)
-	lu.assertEquals(strip.picker.text_, "The Wild King", "also when changing tabs")
-
-	local function Reopen()
-		ns.Window.Toggle()
-		ns.Window.Toggle()
-		return strip.picker.text_
-	end
-	for _, target in ipairs({ "Creature-0-1-249-5-1-0000", "Player-1-10184" }) do
-		c.target = target
-		lu.assertEquals(Reopen(), "The Wild King", "anyone else changes nothing")
-	end
-	c.target = nil
-	lu.assertEquals(Reopen(), "The Wild King")
-	c.target, c.targetIsDead = ONYXIA, true
-	lu.assertEquals(Reopen(), "The Wild King", "already beaten")
-	c.targetIsDead = false
-	issecretvalue = function(value)
-		return value == ONYXIA
-	end
-	lu.assertEquals(Reopen(), "The Wild King", "hidden by the game")
-	issecretvalue = function()
-		return false
-	end
-	lu.assertEquals(Reopen(), "Onyxia")
-end
-
-function TestEncounters:testTheFirstTimeTheBoardOpensAlsoPicksTheTarget()
-	for rank, expected in pairs({ [0] = "Choose an Encounter", [1] = "Onyxia", [2] = "Onyxia" }) do
-		local c, ns = shaman.Start(function(c)
-			c.group = { { first = "Thrainn", surname = "Mysticae", class = "SHAMAN", rank = rank, group = 1 } }
-			c.inGroup, c.inRaid, c.me = true, true, c.group[1]
-			c.target = ONYXIA
-		end)
-		lu.assertNotNil(c)
-		ns.Window.Toggle()
-		lu.assertEquals(TotemMootFrame.tabs[1].panel.encounter.picker.text_, expected, "rank " .. rank)
-	end
-end
-
 function TestEncounters:testFillGapsIsOffWhenEverythingIsCovered()
 	local _, ns = Open({
 		{ first = "Thrainn", surname = "Mysticae", class = "SHAMAN", rank = 2, group = 1 },
@@ -840,17 +783,13 @@ end
 function TestEncounters:testEnteringARaidChangesNothing()
 	for _, selected in ipairs({ 0, 1084 }) do
 		local c, ns, strip = Raid()
-		ns.Options.Set("selectHovered", true)
 		ns.Options.Set("selectNext", true)
 		Pick(ns, selected > 0 and selected or nil)
 		ns.Group.Edit("Mira Vale", "air", "windfury")
 		local picker, chips, choices = strip.picker.text_, Shown(strip), Choices(ns, "Mira Vale")
 		for _, instance in ipairs({ 9999, 3052 }) do -- one the addon doesn't know, and The Barrow Deeps
 			c.instance, c.difficulty, c.zone = instance, 242, "Somewhere New"
-			c.target = "Creature-0-1-9999-1-123456-0000"
-			c.mouseover = c.target
 			c:Fire("PLAYER_ENTERING_WORLD", false, false)
-			c:Fire("UPDATE_MOUSEOVER_UNIT")
 			c:Fire("ENCOUNTER_START", 987654, "Someone New", 242, 20)
 			c:Fire("ENCOUNTER_END", 987654, "Someone New", 242, 20, 1, {})
 			ns.Window.Toggle()
@@ -957,45 +896,6 @@ function TestEncounters:testATotemToAvoidDoesNotFlash()
 	ns.Group.Edit("Mira Vale", "water", "diseasecleansing")
 	ns.Group.Edit("Mira Vale", "water", nil)
 	lu.assertNil(chip.flash.plays, "removing it is what the board asks for")
-end
-
-function TestEncounters:testPointingAtABossSelectsItWhenTurnedOn()
-	local c, ns, strip = Raid()
-	c.mouseover = "Creature-0-1-2981-1-" .. ns.Encounters.byId[3349].npcs[1] .. "-0000"
-	c:Fire("UPDATE_MOUSEOVER_UNIT")
-	lu.assertNil(ns.Settings.account.encounter, "off by default")
-
-	ns.Options.Set("selectHovered", true)
-	c.inCombat = true
-	c:Fire("UPDATE_MOUSEOVER_UNIT")
-	lu.assertNil(ns.Settings.account.encounter, "not in combat")
-	c.inCombat = false
-	Click(strip.picker)
-	c:Fire("UPDATE_MOUSEOVER_UNIT")
-	lu.assertNil(ns.Settings.account.encounter, "not while choosing from the list")
-	Click(strip.picker)
-	c:Fire("UPDATE_MOUSEOVER_UNIT")
-	lu.assertEquals(ns.Settings.account.encounter, 3349)
-	lu.assertEquals(strip.picker.text_, "The Wild King")
-	lu.assertEquals(#c.addonMessages, 0, "nobody's totems change")
-
-	ns.Options.Set("selectHovered", false)
-	for _, frame in ipairs(c.frames) do
-		lu.assertNil(frame.events.UPDATE_MOUSEOVER_UNIT)
-	end
-end
-
-function TestEncounters:testPointingAtABossNeedsNoWindowAndOnlyWorksForLeaders()
-	for _, rank in ipairs({ 0, 1 }) do
-		local c, ns = shaman.Start(function(c)
-			c.group = { { first = "Thrainn", surname = "Mysticae", class = "SHAMAN", rank = rank, group = 1 } }
-			c.inGroup, c.inRaid, c.me = true, true, c.group[1]
-		end)
-		ns.Options.Set("selectHovered", true)
-		c.mouseover = "Creature-0-1-2981-1-" .. ns.Encounters.byId[3349].npcs[1] .. "-0000"
-		c:Fire("UPDATE_MOUSEOVER_UNIT")
-		lu.assertEquals(ns.Settings.account.encounter, rank == 1 and 3349 or nil)
-	end
 end
 
 function TestEncounters:testTheNextBossIsSelectedAfterAKill()

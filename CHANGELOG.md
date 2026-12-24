@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0-rc3
+
+- Shamans can lock an element on My Macros. Their macros then always use their totem preference for it, and nobody else can change that slot. The Moot Board shows the locked totem with a lock, which takes the place of the warning sign. Fill Gaps, Undo and everything else that assigns totems leave locked slots alone.
+- Tidied the layout of My Macros. The columns are now In Sequence, Locked and Own Macro, evenly spaced, and the dropdowns below them are wider. The "Up to date" labels are gone. A line of text now only appears when there is something to tell you.
+- New option to lock the window's position, so that it can't be dragged. Off by default. A locked window also opens in the same place next time.
+- Without Remember Window Position, the window now opens in the center of the screen every time. Before, it only did so after a reload.
+- Fixed six chime sounds that all played the default chime, because the game doesn't have them. They are replaced by Bell, Choir, Event Reminder, Magic Shimmer, Pitch Pipe and Ringout. If you had chosen one of the six, the sound is set back to Chime.
+- Removed the Select Boss on Mouseover option, and selecting your target when the board opens. The game hides from addons which boss you target or point at in raids, so they never worked there. Use the arrows beside the encounter's name instead.
+
 ## 1.0.0-rc2
 
 - The Raid Board is now called the Moot Board.

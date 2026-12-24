@@ -91,6 +91,24 @@ function TestChime:testPlaysOnceWhenSomethingGoesWrong()
 	lu.assertEquals(c.Advance(10), 1)
 end
 
+--- Shamans can lock slots long before anyone uses the board. That isn't a plan that can break.
+function TestChime:testLockedSlotsAloneAreNotAPlan()
+	local c, ns = Start("broken")
+	local function Lock(isLocked)
+		for name, totems in pairs(IN_ORDER) do
+			ns.Group.Live().plan:SetLocks(name, isLocked and totems or nil)
+		end
+		ns.Group.NotifyChanged()
+		return c.Advance(100)
+	end
+	lu.assertEquals(Lock(true), 0)
+	lu.assertEquals(Lock(false), 0)
+
+	ns.Group.Edit(ME, "fire", "searing")
+	lu.assertEquals(Lock(true), 0)
+	lu.assertEquals(Lock(false), 1, "it is one as soon as something is assigned")
+end
+
 function TestChime:testQuickChangesDontCount()
 	local c, ns = Start("broken")
 	Assign(ns, IN_ORDER)

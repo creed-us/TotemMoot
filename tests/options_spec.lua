@@ -488,3 +488,12 @@ function TestOptions:testTheGearMenuHasTheChoicesToo()
 	choices[3].pick()
 	lu.assertEquals(ns.Options.Get("minimapTab"), "macros")
 end
+
+function TestOptions:testSoundsTheGameLacksAreReset()
+	for saved, expected in pairs({ [353392] = 316447, [353428] = 316447, [316493] = 316493, [8960] = 8960 }) do
+		local _, ns = Start({ schema = 3, options = { chimeSound = saved, selectHovered = true, selectNext = true } })
+		lu.assertEquals(ns.Options.Get("chimeSound"), expected)
+		lu.assertNil(TotemMootDB.options.selectHovered, "no longer an option")
+		lu.assertTrue(ns.Options.Get("selectNext"), "other options are kept")
+	end
+end

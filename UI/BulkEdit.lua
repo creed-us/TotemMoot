@@ -1,7 +1,7 @@
 local _, ns = ...
 
 --- The buttons below the Moot Board that change many slots at once. Only shamans the player may
--- edit are affected.
+-- edit are affected. Locked slots are left alone.
 
 local BulkEdit = {}
 ns.BulkEdit = BulkEdit
@@ -16,11 +16,9 @@ local buttons = {}
 local function Edits(matches, to)
 	local group, edits = Group.Shown(), {}
 	for _, shaman in ipairs(group.roster.shamans) do
-		if Group.CanEdit(shaman.name) then
-			for _, element in ipairs(Totems.ELEMENTS) do
-				if matches(group.plan:Choice(shaman.name, element)) then
-					edits[#edits + 1] = { name = shaman.name, element = element, key = to }
-				end
+		for _, element in ipairs(Totems.ELEMENTS) do
+			if Group.CanAssign(shaman.name, element) and matches(group.plan:Choice(shaman.name, element)) then
+				edits[#edits + 1] = { name = shaman.name, element = element, key = to }
 			end
 		end
 	end

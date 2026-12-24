@@ -2,7 +2,7 @@ local _, ns = ...
 
 --- The My Macros tab. The shaman chooses preferred totems here, and turns on macros and a Call.
 
-local MyMacros = { WIDTH = 540, HEIGHT = 524 }
+local MyMacros = { WIDTH = 596, HEIGHT = 524 }
 ns.MyMacros = MyMacros
 
 local L = ns.L
@@ -23,7 +23,11 @@ local OPTIONS_TOP = ROWS_TOP - 3 * ELEMENT_ROW_SPACING - ROW_HEIGHT - 10
 local FOLLOW_SPACING = 32
 local FOOTER_WIDTH = 330
 local SEQUENCE_ICON = "Interface\\Icons\\Ability_Shaman_TotemRelocation" -- the Totemic Call icon
-local COLUMN_TOTEM, COLUMN_MACRO, COLUMN_SEQUENCE, COLUMN_FIX = 72, 296, 400, 436
+local COLUMN_TOTEM, COLUMN_SEQUENCE, COLUMN_LOCK, COLUMN_MACRO, COLUMN_FIX = 72, 312, 374, 436, 498
+local MACRO_ICON_OFFSET, ICON_SIZE = 30, 26 -- the icon is to the right of its checkbox
+-- The macro icons and the dropdowns below them end here. Only the buttons in COLUMN_FIX are further right.
+local CONTENT_RIGHT = COLUMN_MACRO + MACRO_ICON_OFFSET + ICON_SIZE
+local LABEL_RIGHT = 150 -- where the dropdowns for the Call and the checklists start
 
 local RESETS = { "combat/15", "combat", "15", "target/combat/15" }
 
@@ -57,7 +61,7 @@ local function NewStatus(parent, onFix)
 	status.text:SetWordWrap(false)
 
 	status.fix = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-	status.fix:SetSize(84, 20)
+	status.fix:SetSize(72, 20)
 	status.fix:SetPoint("TOPLEFT", COLUMN_FIX, -5) -- vertically centered on the row's checkboxes
 	status.fix:SetScript("OnClick", onFix)
 
@@ -109,7 +113,7 @@ end
 -- because a row can change to another element.
 local function NewMacroButton(parent, x, y, getKind)
 	local button = CreateFrame("Button", nil, parent)
-	button:SetSize(26, 26)
+	button:SetSize(ICON_SIZE, ICON_SIZE)
 	button:SetPoint("TOPLEFT", x, y)
 	button.icon = button:CreateTexture(nil, "ARTWORK")
 	button.icon:SetAllPoints()
@@ -149,7 +153,8 @@ local function RefreshMacro(kind, checkbox, button, status, icon)
 	button:SetShown(state ~= "off" and MacroWriter.Index(kind) ~= nil)
 	button.icon:SetTexture(icon or EMPTY_ICON)
 
-	if state == "off" then
+	local blocker = kind == "sequence" and state == "ok" and SequenceBlocker()
+	if state == "off" or state == "ok" and not blocker then
 		status:Set("ok", nil)
 		return
 	end
@@ -159,7 +164,6 @@ local function RefreshMacro(kind, checkbox, button, status, icon)
 		status:Set("waiting", L["WAITING_" .. waiting])
 		return
 	end
-	local blocker = kind == "sequence" and state == "ok" and SequenceBlocker()
 	if blocker then
 		status:Set("cooldown", L.SEQUENCE_COOLDOWN:format(blocker))
 	else
@@ -178,7 +182,7 @@ local function BuildTotemMenu(row, root)
 		return (Loadout.Pick(element) or false) == key
 	end
 	local function Select(key)
-		Change(Loadout.SetPick, element, key or nil)
+		ns.Group.SetMyPick(element, key or nil)
 	end
 
 	root:CreateRadio(L.NO_PREFERENCE, IsSelected, Select, false)
@@ -266,6 +270,21 @@ local function NewElementRow(parent, position)
 	end)
 	row.difference = NewDifferenceTip(row)
 
+	row.inSequence = NewCheckbox(row, COLUMN_SEQUENCE, -2, function(checked)
+		Change(Loadout.SetInSequence, row.element, checked)
+	end)
+	SetTooltip(row.inSequence, function()
+		GameTooltip:SetText(L.TIP_IN_SEQUENCE:format(L[row.element]))
+	end)
+
+	row.locked = NewCheckbox(row, COLUMN_LOCK, -2, function(checked)
+		ns.Group.SetMyLock(row.element, checked)
+	end)
+	SetTooltip(row.locked, function()
+		GameTooltip:SetText(L.TIP_LOCK_TITLE:format(L[row.element]), 1, 1, 1)
+		GameTooltip:AddLine(L.TIP_LOCK, nil, nil, nil, true)
+	end)
+
 	row.manage = NewCheckbox(row, COLUMN_MACRO, -2, function(checked)
 		SetMacroManaged(row.element, checked)
 	end)
@@ -274,15 +293,8 @@ local function NewElementRow(parent, position)
 		GameTooltip:AddLine(L.TIP_MANAGE_ELEMENT:format(L[row.element]), nil, nil, nil, true)
 		GameTooltip:AddLine(L.TIP_MANAGE_OFF, 0.8, 0.8, 0.8, true)
 	end)
-	row.macro = NewMacroButton(row, COLUMN_MACRO + 32, -2, function()
+	row.macro = NewMacroButton(row, COLUMN_MACRO + MACRO_ICON_OFFSET, -2, function()
 		return row.element
-	end)
-
-	row.inSequence = NewCheckbox(row, COLUMN_SEQUENCE, -2, function(checked)
-		Change(Loadout.SetInSequence, row.element, checked)
-	end)
-	SetTooltip(row.inSequence, function()
-		GameTooltip:SetText(L.TIP_IN_SEQUENCE:format(L[row.element]))
 	end)
 
 	row.status = NewStatus(row, function()
@@ -304,6 +316,7 @@ local function RefreshElementRow(row)
 	row.dropdown:GenerateMenu()
 	row.difference:SetShown(IsDifferent(row.element))
 	row.inSequence:SetChecked(Loadout.IsInSequence(row.element))
+	row.locked:SetChecked(Loadout.IsLocked(row.element))
 	RefreshMacro(row.element, row.manage, row.macro, row.status, icon)
 
 	-- The group's assignment is in use and not the totem in the dropdown, so say so. A status
@@ -341,7 +354,7 @@ local function NewSequenceRow(parent)
 	end)
 
 	NewText(row, "GameFontHighlightSmall", 190, -10, L.SEQUENCE_RESET)
-	row.reset = NewDropdown(row, 260, -2, 240, function(root)
+	row.reset = NewDropdown(row, 260, -2, CONTENT_RIGHT - 260, function(root)
 		for _, reset in ipairs(RESETS) do
 			root:CreateRadio(L[reset], function(value)
 				return Loadout.SequenceReset() == value
@@ -354,15 +367,13 @@ local function NewSequenceRow(parent)
 	row.status = NewStatus(row, function()
 		FixMacro("sequence")
 	end)
-	-- This row's reset menu is in the usual place for the button, so the button goes below it.
-	row.status.fix:SetPoint("TOPLEFT", COLUMN_FIX - 20, -26)
 	return row
 end
 
 local function NewCallRow(parent)
 	local row = NewOptionRow(parent, 2)
 	NewText(row, "GameFontNormal", 14, -9, L.CALL_LABEL)
-	row.page = NewDropdown(row, 150, -2, 240, function(root)
+	row.page = NewDropdown(row, LABEL_RIGHT, -2, CONTENT_RIGHT - LABEL_RIGHT, function(root)
 		local function IsSelected(page)
 			return Loadout.CallPage() == page
 		end
@@ -386,7 +397,7 @@ end
 -- options. Setting one updates the macros; see Sync/Group.lua.
 local function NewFollowDropdown(row, option, y)
 	NewText(row, "GameFontNormal", 14, y - 7, L["OPTION_" .. option])
-	local dropdown = NewDropdown(row, 150, y, 300, function(root)
+	local dropdown = NewDropdown(row, LABEL_RIGHT, y, CONTENT_RIGHT - LABEL_RIGHT, function(root)
 		Options.AddChecklist(root, option)
 	end)
 	dropdown:SetSelectionText(function()
@@ -423,11 +434,8 @@ local function RefreshCallRow(row)
 	end
 	for _, state in ipairs(CALL_PRIORITY) do
 		if found[state] then
-			row.status:Set(
-				state,
-				L["CALL_STATE_" .. state]:format(found[state]),
-				state == "changed" and L.FIX_changed or nil
-			)
+			local text = state ~= "ok" and L["CALL_STATE_" .. state]:format(found[state]) or nil
+			row.status:Set(state, text, state == "changed" and L.FIX_changed or nil)
 			return
 		end
 	end
@@ -502,8 +510,15 @@ function MyMacros.Create(window)
 
 	local headerY = ROWS_TOP + HEADER_OFFSET
 	NewText(panel, "GameFontNormalSmall", 12 + COLUMN_TOTEM + 4, headerY, L.HEADER_TOTEM)
-	NewText(panel, "GameFontNormalSmall", 12 + COLUMN_MACRO, headerY, L.HEADER_MACRO)
-	NewText(panel, "GameFontNormalSmall", 12 + COLUMN_SEQUENCE - 16, headerY, L.HEADER_SEQUENCE)
+	for column, label in pairs({
+		[COLUMN_SEQUENCE] = L.HEADER_SEQUENCE,
+		[COLUMN_LOCK] = L.HEADER_LOCKED,
+		[COLUMN_MACRO] = L.HEADER_MACRO,
+	}) do
+		local header = NewText(panel, "GameFontNormalSmall", 0, 0, label)
+		header:ClearAllPoints()
+		header:SetPoint("TOP", panel, "TOPLEFT", 12 + column + 13, headerY) -- centered on the checkboxes
+	end
 
 	panel.rows = {}
 	for position = 1, #Totems.ELEMENTS do

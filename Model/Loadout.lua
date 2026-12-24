@@ -41,8 +41,31 @@ function Loadout.SetPick(element, key)
 	Saved().picks[element] = key
 end
 
+--- True if the player always uses their own preference for an element. The group sees locked elements, so
+-- change locks and preferences with Group.SetMyLock and Group.SetMyPick, which also share them.
+function Loadout.IsLocked(element)
+	return Saved().locked[element] == true
+end
+
+function Loadout.SetLocked(element, isLocked)
+	Saved().locked[element] = isLocked and true or nil
+end
+
+--- Returns what the group sees in the player's locked slots: [element] = totem key, or OWN_CHOICE if the
+-- player has no preference.
+function Loadout.LockedChoices()
+	local choices = {}
+	for _, element in ipairs(Totems.ELEMENTS) do
+		if Loadout.IsLocked(element) then
+			choices[element] = Loadout.Pick(element) or ns.Assignments.OWN_CHOICE
+		end
+	end
+	return choices
+end
+
 --- Returns the totem in use for an element, and the name of whoever assigned it if it came from
--- the group. The player's own preference is used if nobody they follow has assigned one.
+-- the group. The player's own preference is used if the element is locked or nobody they follow has
+-- assigned one.
 function Loadout.Current(element)
 	local key, by = ns.Group.MyFollowedAssignment(element)
 	if key then

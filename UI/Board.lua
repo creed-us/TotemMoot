@@ -21,6 +21,7 @@ local LIST_WIDTH = NAME_WIDTH + 4 * CELL_WIDTH
 local WARNING_ICON = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew"
 local LOCK_ATLAS, LOCK_HEIGHT = "QuestSharing-Padlock", 14
 
+-- Colors of a slot the player can change, and of one they can't.
 local EDITABLE_COLOR, LOCKED_COLOR = { 1, 1, 1, 0.10 }, { 1, 1, 1, 0.03 }
 
 local panel
@@ -38,6 +39,15 @@ end
 -- Cells
 -------------------------------------------------------------------------------
 
+--- Creates the lock shown in a locked slot and beside the names of shamans the player can't change.
+local function NewLock(parent, layer)
+	local lock = parent:CreateTexture(nil, layer)
+	lock:SetAtlas(LOCK_ATLAS)
+	local info = C_Texture.GetAtlasInfo(LOCK_ATLAS)
+	lock:SetSize(info and LOCK_HEIGHT * info.width / info.height or LOCK_HEIGHT, LOCK_HEIGHT)
+	return lock
+end
+
 local function OpenMenu(cell)
 	local name, element = cell.name, cell.element
 	MenuUtil.CreateContextMenu(cell, function(_, root)
@@ -51,7 +61,9 @@ local function OpenMenu(cell)
 		end
 
 		root:CreateTitle(L.MENU_TITLE:format(ShortName(name), L[element]))
-		root:CreateRadio(L.NOT_SET, IsSelected, Select, Assignments.CLEARED)
+		if not Group.IsLocked(name, element) then -- a locked slot always has a totem or Own Choice
+			root:CreateRadio(L.NOT_SET, IsSelected, Select, Assignments.CLEARED)
+		end
 		root:CreateRadio(L.OWN_CHOICE, IsSelected, Select, Assignments.OWN_CHOICE)
 		local function IsUnlearned(totem)
 			return known ~= nil and not known[totem.key]
@@ -72,8 +84,9 @@ end
 
 local function BuildTooltip(cell)
 	local group = Group.Shown()
+	local isLocked = Group.IsLocked(cell.name, cell.element)
 	local choice = group.plan:Choice(cell.name, cell.element)
-	local assigned = group.plan:Cell(cell.name, cell.element)
+	local assigned = not isLocked and group.plan:Cell(cell.name, cell.element) or nil
 
 	GameTooltip:SetText(Widgets.ChoiceName(choice), 1, 1, 1)
 	GameTooltip:AddLine(L.TIP_CELL:format(cell.name, L[cell.element]))
@@ -97,8 +110,17 @@ local function BuildTooltip(cell)
 			true
 		)
 	end
+	if isLocked then
+		GameTooltip:AddLine(
+			Group.CanEditSlot(cell.name, cell.element) and L.TIP_SLOT_LOCKED_MINE or L.TIP_SLOT_LOCKED,
+			0.8,
+			0.8,
+			0.8,
+			true
+		)
+	end
 	local isIgnored, reason = Group.IgnoresAssignments(cell.name, assigned and assigned.by)
-	if isIgnored then
+	if isIgnored and not isLocked then
 		GameTooltip:AddLine(
 			cell.name == group.roster.me and L["IGNORING_" .. reason] .. " " .. L.TIP_IGNORED
 				or L["TIP_IGNORES_" .. reason],
@@ -111,8 +133,10 @@ local function BuildTooltip(cell)
 	if assigned then
 		GameTooltip:AddLine(L.TIP_CHANGED_BY:format(Credit(assigned)), 0.8, 0.8, 0.8)
 	end
-	if not Group.CanEdit(cell.name) then
-		GameTooltip:AddLine(L.TIP_LOCKED, 0.6, 0.6, 0.6, true)
+	if not Group.CanEditSlot(cell.name, cell.element) then
+		if not isLocked then
+			GameTooltip:AddLine(L.TIP_LOCKED, 0.6, 0.6, 0.6, true)
+		end
 		return
 	end
 	GameTooltip:AddLine(L.TIP_CLICK, 0.4, 0.9, 0.4, true)
@@ -136,6 +160,8 @@ local function NewCell(row, column, element)
 	cell.warning:SetSize(18, 18)
 	cell.warning:SetPoint("RIGHT", -2, 0)
 	cell.warning:SetTexture(WARNING_ICON)
+	cell.lock = NewLock(cell, "OVERLAY")
+	cell.lock:SetPoint("CENTER", cell.warning)
 	cell.label = cell:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	cell.label:SetPoint("LEFT", 27, 0)
 	cell.label:SetJustifyH("LEFT")
@@ -146,7 +172,7 @@ local function NewCell(row, column, element)
 	cell.highlight:SetTexture("Interface\\Buttons\\UI-Listbox-Highlight2")
 	cell.highlight:SetBlendMode("ADD")
 	cell:SetScript("OnClick", function(self)
-		if not Group.CanEdit(self.name) then
+		if not Group.CanEditSlot(self.name, self.element) then
 			return
 		elseif IsShiftKeyDown() and Options.Get("shiftOwnChoice") then
 			Group.Edit(self.name, self.element, Assignments.OWN_CHOICE)
@@ -163,16 +189,19 @@ local function RefreshCell(cell, name, problem)
 	cell.name, cell.problem = name, problem
 	local key = Group.Shown().plan:Totem(name, cell.element)
 	local assigned = Group.Shown().plan:Cell(name, cell.element)
-	local editable = Group.CanEdit(name)
-	local isIgnored = Group.IgnoresAssignments(name, assigned and assigned.by)
+	local isLocked = Group.IsLocked(name, cell.element)
+	local editable = Group.CanEditSlot(name, cell.element)
+	local isIgnored = not isLocked and Group.IgnoresAssignments(name, assigned and assigned.by)
 
 	cell.background:SetColorTexture(
 		unpack(problem and Widgets.PROBLEM_COLOR[problem.severity] or editable and EDITABLE_COLOR or LOCKED_COLOR)
 	)
-	cell.highlight:SetShown(editable) -- a locked slot doesn't light up under the mouse
+	cell.highlight:SetShown(editable) -- only slots the player can change light up under the mouse
 	cell.icon:SetShown(key ~= nil)
-	cell.warning:SetShown(problem ~= nil)
-	cell.label:SetWidth(CELL_WIDTH - 32 - (problem and 20 or 0))
+	-- The lock takes the place of the warning sign. The background still has the color of the problem.
+	cell.warning:SetShown(problem ~= nil and not isLocked)
+	cell.lock:SetShown(isLocked)
+	cell.label:SetWidth(CELL_WIDTH - 32 - ((problem or isLocked) and 20 or 0))
 	if key then
 		cell.icon:SetTexture(Spells.Icon(key) or Widgets.EMPTY_ICON)
 		cell.icon:SetDesaturated(isIgnored)
@@ -240,10 +269,7 @@ local function NewRow(parent)
 	row.label = row:CreateFontString(nil, "ARTWORK", "GameFontNormal")
 	row.label:SetJustifyH("LEFT")
 	row.label:SetWordWrap(false)
-	row.lock = row:CreateTexture(nil, "ARTWORK")
-	row.lock:SetAtlas(LOCK_ATLAS)
-	local lock = C_Texture.GetAtlasInfo(LOCK_ATLAS)
-	row.lock:SetSize(lock and LOCK_HEIGHT * lock.width / lock.height or LOCK_HEIGHT, LOCK_HEIGHT)
+	row.lock = NewLock(row, "ARTWORK")
 	row.lock:SetPoint("RIGHT", row, "LEFT", NAME_WIDTH - 6, 0)
 	row.note = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
 	row.note:SetPoint("BOTTOMLEFT", ROLE_WIDTH, 3)
@@ -427,8 +453,6 @@ end
 function Board.Create(window)
 	Options.OnChange("totemsByGroup", Group.NotifyChanged)
 	panel = CreateFrame("Frame", nil, window)
-	panel:Hide() -- hidden until the window selects it, so that OnShow also runs the first time
-	panel:SetScript("OnShow", EncounterStrip.SelectTarget)
 	panel:SetScript("OnHide", ns.History.OnBoardClosed)
 	panel.Refresh = Refresh
 

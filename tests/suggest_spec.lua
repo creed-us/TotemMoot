@@ -10,7 +10,7 @@ function TestSuggest:setUp()
 end
 
 --- `shamans` is an array of { group, air =, earth =, water =, fire = }, with known, locked
--- and offline as optional fields. The shamans are named A, B, C and so on.
+-- and offline as optional fields. `locked` is true, or an element. The shamans are named A, B, C and so on.
 -- `extraGroups` lists raid groups without a shaman. If `essentialsOnly` is true, only the basic
 -- totems are filled.
 local function Fill(self, id, shamans, extraGroups, essentialsOnly)
@@ -30,8 +30,9 @@ local function Fill(self, id, shamans, extraGroups, essentialsOnly)
 	for _, group in ipairs(extraGroups or {}) do
 		roster.members["Extra " .. group] = { name = "Extra " .. group, group = group, online = true }
 	end
-	local function CanEdit(name)
-		return not locked[name]
+	local function CanEdit(name, element)
+		assert(element)
+		return locked[name] ~= true and locked[name] ~= element
 	end
 	local changes, unmet = ns.Suggest.Fill(ns.Encounters.byId[id], roster, plan, known, CanEdit, essentialsOnly)
 	local text, gaps = {}, {}
@@ -121,6 +122,16 @@ function TestSuggest:testWindfuryIsNeverGivenUpForALockedFlametongue()
 	lu.assertNotStrContains(changes, "windfury") -- the board warns about the clash
 	changes = Fill(self, AMETHRAX, { { 1 }, { 1, fire = "flametongue", locked = true } })
 	lu.assertStrContains(changes, "A ->graceofair") -- Windfury would add a clash
+end
+
+--- A shaman can lock one slot and still be assigned totems in the others.
+function TestSuggest:testOneLockedSlot()
+	local changes, unmet = Fill(self, BANDALAR, {
+		{ 1, locked = "air", air = "graceofair" },
+		{ 1, locked = "air", air = "grounding" },
+	}, nil, true)
+	lu.assertEquals(changes, "A ->flametongue, A ->strength")
+	lu.assertEquals(unmet, "")
 end
 
 function TestSuggest:testFlametongueGivesWayToFireResistance()
@@ -297,8 +308,8 @@ function TestSuggest:testRandomRaids()
 	for round = 1, tonumber(os.getenv("ROUNDS") or "") or 200 do
 		local shamans = {}
 		for index = 1, math.random(1, 7) do
-			local entry =
-				{ math.random(1, 4), offline = index > 1 and math.random() < 0.1, locked = math.random() < 0.15 }
+			local entry = { math.random(1, 4), offline = index > 1 and math.random() < 0.1 }
+			entry.locked = math.random() < 0.15 or math.random() < 0.3 and ns.Totems.ELEMENTS[math.random(4)] or nil
 			for element, totems in pairs(ns.Totems.byElement) do
 				if math.random() < 0.4 then
 					entry[element] = math.random() < 0.2 and "" or totems[math.random(#totems)].key
@@ -321,7 +332,7 @@ function TestSuggest:testRandomRaids()
 					string.char(64 + index),
 					entry[1],
 					entry.offline and " offline" or "",
-					entry.locked and " locked" or "",
+					entry.locked and " locked " .. tostring(entry.locked) or "",
 					entry.air or "-",
 					entry.earth or "-",
 					entry.water or "-",
@@ -339,7 +350,7 @@ function TestSuggest:testRandomRaids()
 		for _, change in ipairs(result.changes) do
 			local name = change.shaman.name
 			gained = gained or isBasic[change.to] ~= nil
-			lu.assertTrue(result.canEdit(name) and change.shaman.online, context)
+			lu.assertTrue(result.canEdit(name, change.element) and change.shaman.online, context)
 			lu.assertNil(slots[name .. change.element], context)
 			slots[name .. change.element] = true
 			lu.assertNotEquals(result.plan:Choice(name, change.element), "", context .. ": own choice")
@@ -359,16 +370,16 @@ function TestSuggest:testRandomRaids()
 				-- A basic totem is missing only if every slot it could use has another basic totem. Flametongue
 				-- is used only if the same is true for Windfury.
 				local isFlametongue = isCovered and after.by[1].key == "flametongue"
-				local isFixed = false -- true if a shaman the player can't edit has it
+				local isFixed = false -- true if it is in a slot the player can't change
 				for _, entry in ipairs(after.by) do
-					isFixed = isFixed or not result.canEdit(entry.shaman.name)
+					isFixed = isFixed or not result.canEdit(entry.shaman.name, ns.Totems.byKey[entry.key].element)
 				end
 				if not isCovered or isFlametongue and not isFixed then
 					for _, member in ipairs(result.roster.shamans) do
 						local name, totem = member.name, ns.Totems.byKey[advice.keys[1]]
 						local choice = result.plan:Choice(name, totem.element)
 						local isPossible = member.online
-							and result.canEdit(name)
+							and result.canEdit(name, totem.element)
 							and choice ~= ""
 							and (not result.known[name] or result.known[name][totem.key])
 						lu.assertTrue(
@@ -394,7 +405,7 @@ function TestSuggest:testRandomRaids()
 		local flametongue = ns.Coverage.Check({ "flametongue" }, result.roster, result.plan, result.known)
 		if windfury.state == "covered" and flametongue.state == "covered" then
 			for _, entry in ipairs(flametongue.by) do
-				lu.assertFalse(result.canEdit(entry.shaman.name), context .. ": Windfury and Flametongue clash")
+				lu.assertFalse(result.canEdit(entry.shaman.name, "fire"), context .. ": Windfury and Flametongue clash")
 			end
 		end
 		local again = ns.Suggest.Fill(encounter, result.roster, result.plan, result.known, result.canEdit)

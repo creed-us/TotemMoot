@@ -46,7 +46,7 @@ function TestWindow:testPickThenOptInToOneMacro()
 	Tick(row.manage, true)
 	lu.assertEquals(#self.client.macros, 1)
 	lu.assertTrue(row.macro.shown)
-	lu.assertEquals(row.status.text.text_, self.ns.L.STATE_ok)
+	lu.assertEquals(row.status.text.text_, "", "nothing to say when all is well")
 
 	row.macro.scripts.OnDragStart(row.macro)
 	lu.assertEquals(self.client.pickedUp, "Moot Earth")
@@ -104,12 +104,21 @@ function TestWindow:testSequenceWarnsAboutCooldowns()
 	lu.assertStrContains(self.client:Macro("Moot Sequence"), "reset=15 ")
 end
 
+function TestWindow:testSequenceMentionsATotemWithACooldown()
+	local sequence = self.window.sequence
+	Pick(self.window.rows[2].dropdown, "Strength")
+	Tick(sequence.manage, true)
+	lu.assertEquals(sequence.status.text.text_, "")
+	Pick(self.window.rows[1].dropdown, "Grounding")
+	lu.assertEquals(sequence.status.text.text_, "Grounding Totem has a cooldown and can hold up the sequence.")
+end
+
 function TestWindow:testCallMenuListsOnlyLearnedCalls()
 	lu.assertEquals(#self.window.call.page.options, 3) -- none, Elements, Ancestors
 	Pick(self.window.rows[2].dropdown, "Strength")
 	Pick(self.window.call.page, "Elements")
 	lu.assertEquals(self.client.slots[134], 10442)
-	lu.assertEquals(self.window.call.status.text.text_, self.ns.L.CALL_STATE_ok)
+	lu.assertEquals(self.window.call.status.text.text_, "")
 	Pick(self.window.call.page, self.ns.L.CALL_NONE)
 	lu.assertNil(self.client.slots[134])
 end
@@ -131,7 +140,6 @@ function TestWindow:testEveryStateHasText()
 		"nopick",
 		"unknown",
 		"toolong",
-		"ok",
 		"create",
 		"update",
 		"missing",
@@ -141,7 +149,7 @@ function TestWindow:testEveryStateHasText()
 	}) do
 		lu.assertNotEquals(self.ns.L["STATE_" .. state], "STATE_" .. state)
 	end
-	for _, state in ipairs({ "nopick", "pending", "ok", "changed", "unknown", "notallowed" }) do
+	for _, state in ipairs({ "nopick", "pending", "changed", "unknown", "notallowed" }) do
 		lu.assertNotEquals(self.ns.L["CALL_STATE_" .. state], "CALL_STATE_" .. state)
 	end
 end
@@ -178,6 +186,56 @@ function TestWindow:testThePositionIsRememberedOnlyWhenTurnedOn()
 	SlashCmdList.TOTEMMOOT("")
 	local point, _, relativePoint, left, top = TotemMootFrame:GetPoint()
 	lu.assertEquals({ point, relativePoint, left, top }, { "TOPLEFT", "BOTTOMLEFT", 250, 600 })
+	ns.Options.Set("rememberPosition", false)
+	lu.assertNil(saved.windowPosition)
+end
+
+function TestWindow:testTheWindowOpensInTheCenterUnlessItsPositionIsKept()
+	local function Reopen(tab)
+		DragTo(self.frame, 250, 600)
+		self.ns.Window.Open(tab == "macros" and "board" or "macros")
+		lu.assertEquals(self.frame:GetPoint(), "TOPLEFT", "not while it is open")
+		self.ns.Window.Toggle()
+		self.ns.Window.Toggle(tab)
+		return (self.frame:GetPoint())
+	end
+	for _, tab in ipairs({ "board", "macros" }) do
+		lu.assertEquals(Reopen(tab), "CENTER")
+		for _, option in ipairs({ "rememberPosition", "lockPosition" }) do
+			self.ns.Options.Set(option, true)
+			lu.assertEquals(Reopen(tab), "TOPLEFT")
+			self.ns.Options.Set(option, false)
+			lu.assertEquals(self.frame:GetPoint(), "TOPLEFT", "it doesn't jump when the option is turned off")
+			lu.assertEquals(Reopen(tab), "CENTER")
+		end
+	end
+end
+
+--- A locked window can't be dragged, and stays in place after a /reload even if the option to remember
+-- the position is off.
+function TestWindow:testTheWindowCanBeLocked()
+	local moves = 0
+	self.frame.StartMoving = function()
+		moves = moves + 1
+	end
+	self.frame.scripts.OnDragStart(self.frame)
+	lu.assertEquals(moves, 1, "not locked by default")
+	DragTo(self.frame, 250, 600)
+	self.ns.Options.Set("lockPosition", true)
+	self.frame.scripts.OnDragStart(self.frame)
+	lu.assertEquals(moves, 1)
+
+	local saved = TotemMootDB
+	local _, ns = shaman.Start(function()
+		TotemMootDB = saved
+	end)
+	SlashCmdList.TOTEMMOOT("")
+	local _, _, _, left, top = TotemMootFrame:GetPoint()
+	lu.assertEquals({ left, top }, { 250, 600 })
+
+	ns.Options.Set("rememberPosition", true)
+	ns.Options.Set("lockPosition", false)
+	lu.assertNotNil(saved.windowPosition, "the other option still needs it")
 	ns.Options.Set("rememberPosition", false)
 	lu.assertNil(saved.windowPosition)
 end

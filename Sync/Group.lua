@@ -19,6 +19,9 @@ local _, ns = ...
 --
 -- A row is accepted only from the leader, an assistant or the shaman it belongs to. The sender's
 -- name is supplied by the game and can't be forged.
+--
+-- Shamans can lock slots. A shaman's hello lists the locked ones and their totems. Every client shows those
+-- and doesn't change them; see Model/Assignments.lua.
 
 local Group = {}
 ns.Group = Group
@@ -132,6 +135,13 @@ local function KeepReplaced(element, previous)
 	elseif previous then
 		replaced[element] = replaced[element] or {}
 		replaced[element][previous.by] = previous
+	end
+end
+
+--- Shows this character's own locked slots on the board.
+local function UpdateMyLocks()
+	if ns.isShaman and live.roster.me then
+		live.plan:SetLocks(live.roster.me, ns.Loadout.LockedChoices())
 	end
 end
 
@@ -269,6 +279,7 @@ local function MyHello(known)
 			follows = isFollowing,
 			refused = isFollowing and ns.Trust.Refused() or {},
 			openTo = openTo,
+			locked = ns.Loadout.LockedChoices(),
 			version = ns.Version.MINE,
 		})
 	)
@@ -305,9 +316,9 @@ end
 -------------------------------------------------------------------------------
 
 --- Returns the totem assigned to this character on the board for an element and who assigned it, or
--- nil if nothing is assigned. The player may not follow whoever that is.
+-- nil if nothing is assigned or the slot is locked. The player may not follow whoever that is.
 function Group.MyAssignment(element)
-	if not listening or not live.roster.me then
+	if not listening or not live.roster.me or ns.Loadout.IsLocked(element) then
 		return nil
 	end
 	local key = live.plan:Totem(live.roster.me, element)
@@ -318,10 +329,10 @@ function Group.MyAssignment(element)
 end
 
 --- Returns the assigned totem that this character's macros use for an element and who assigned it,
--- or nil if they use the player's preference. It comes from the latest change by someone the
--- player follows. Someone they don't follow may have changed the slot on the board since then.
+-- or nil if they use the player's preference, as in a locked slot. It comes from the latest change by
+-- someone the player follows. Someone they don't follow may have changed the slot on the board since then.
 function Group.MyFollowedAssignment(element)
-	if not listening or not live.roster.me then
+	if not listening or not live.roster.me or ns.Loadout.IsLocked(element) then
 		return nil
 	end
 	local latest = live.plan:Cell(live.roster.me, element)
@@ -361,7 +372,8 @@ local function PrintNotice()
 	for _, element in ipairs(Totems.ELEMENTS) do
 		local cell = live.plan:Cell(me, element)
 		local isDifferent = before[element] ~= nil and before[element] ~= (Group.MyFollowedAssignment(element) or false)
-		if cell and isDifferent and cell.by ~= me and ns.Trust.Follows(cell.by) then
+		local isTheirs = cell and cell.by ~= me and ns.Trust.Follows(cell.by) and not ns.Loadout.IsLocked(element)
+		if isTheirs and isDifferent then
 			if not changes[cell.by] then
 				changes[cell.by] = {}
 				editors[#editors + 1] = cell.by
@@ -405,7 +417,7 @@ local function OnProposal(sender, message)
 	local changed = false
 	for element, choice in pairs(message.choices) do
 		local previousKey = Group.MyFollowedAssignment(element)
-		if StoreEdit(live, me, element, choice, sender.name) then
+		if not ns.Loadout.IsLocked(element) and StoreEdit(live, me, element, choice, sender.name) then
 			NoteMyChange(element, previousKey)
 			changed = true
 		end
@@ -417,14 +429,14 @@ local function OnProposal(sender, message)
 	end
 end
 
---- Removes the proposed changes that a shaman's row now has.
+--- Removes the proposed changes that a shaman's row now has, and those to slots they have locked.
 local function CheckProposal(name)
 	local choices = proposals[name]
 	if not choices then
 		return
 	end
 	for element, choice in pairs(choices) do
-		if live.plan:Choice(name, element) == choice then
+		if live.plan:Choice(name, element) == choice or live.plan:IsLocked(name, element) then
 			choices[element] = nil
 		end
 	end
@@ -511,6 +523,8 @@ local function OnMessage(_, prefix, text, channel, senderName)
 		live.notFollowing[sender.name] = not message.follows or message.refused
 		live.versions[sender.name] = message.version
 		live.openTo[sender.name] = message.openTo
+		live.plan:SetLocks(sender.name, message.locked)
+		CheckProposal(sender.name)
 		message.openTo.players, message.openTo.guilds = {}, {} -- sent separately, after the hello
 		NotifySoon()
 	elseif message.kind == "trusted" then
@@ -680,6 +694,7 @@ local function TrackShamans(before)
 		if not present[name] then
 			firstSeen[name], live.known[name] = nil, nil
 			live.notFollowing[name], live.versions[name], live.openTo[name] = nil, nil, nil
+			live.plan:SetLocks(name, nil)
 			proposals[name] = nil
 			if unanswered == name then
 				unanswered = nil
@@ -706,6 +721,7 @@ local function RefreshRoster()
 	refreshScheduled = false
 	local before = live.roster
 	live.roster = Roster.Read()
+	UpdateMyLocks()
 	ns.Trust.ForgetRelations()
 	for name, member in pairs(live.roster.members) do
 		local previous = before.members[name]
@@ -843,11 +859,59 @@ function Group.CanEdit(name)
 	return Roster.CanEdit(group.roster, group.roster.me, name) or group == live and CanPropose(name)
 end
 
+--- True if a shaman has locked this slot. Nobody else can change it.
+function Group.IsLocked(name, element)
+	return Group.Shown().plan:IsLocked(name, element)
+end
+
+--- True if the player may change this slot by clicking it. In a locked slot of their own, that changes
+-- their totem preference.
+function Group.CanEditSlot(name, element)
+	if Group.IsLocked(name, element) then
+		return not preview and name == live.roster.me
+	end
+	return Group.CanEdit(name)
+end
+
+--- True if a function that assigns totems, such as Fill Gaps, may change this slot. They all leave locked
+-- slots alone, including the player's own.
+function Group.CanAssign(name, element)
+	return Group.CanEdit(name) and not Group.IsLocked(name, element)
+end
+
+--- Updates everything that depends on the player's locked slots, and shares them.
+local function OnMyLocksChanged()
+	UpdateMyLocks()
+	SendHelloSoon(0.3, 0.6) -- several changes in a row are sent as one
+	ns.Apply.Request()
+	Group.NotifyChanged()
+end
+
+--- Sets the player's preferred totem for an element, or nil for no preference. If the element is locked,
+-- the totem on the board changes too.
+function Group.SetMyPick(element, key)
+	ns.Loadout.SetPick(element, key)
+	if ns.Loadout.IsLocked(element) then
+		OnMyLocksChanged()
+	else
+		ns.Apply.Request()
+	end
+end
+
+--- Locks or unlocks one of the player's elements.
+function Group.SetMyLock(element, isLocked)
+	ns.Loadout.SetLocked(element, isLocked)
+	OnMyLocksChanged()
+end
+
 --- Applies one edit, or adds it to the shaman's proposal if the player has no rank. Nothing is
--- sent yet. Returns false if the player may not make the edit or if it changes nothing.
+-- sent yet. Returns false if the slot is locked, if the player may not make the edit or if it changes
+-- nothing.
 local function EditCell(name, element, key)
 	local group = Group.Shown()
-	if Roster.CanEdit(group.roster, group.roster.me, name) then
+	if Group.IsLocked(name, element) then
+		return false
+	elseif Roster.CanEdit(group.roster, group.roster.me, name) then
 		return StoreEdit(group, name, element, key, group.roster.me)
 	elseif group ~= live or not CanPropose(name) then
 		return false
@@ -913,8 +977,16 @@ function Group.EditAll(edits, label)
 	return true
 end
 
---- Applies a single edit. See EditAll.
+--- Applies a single edit. See EditAll. In a locked slot of the player's own, it changes their preference
+-- instead and can't be undone from the board.
 function Group.Edit(name, element, key)
+	if Group.IsLocked(name, element) then
+		if not Group.CanEditSlot(name, element) then
+			return false
+		end
+		Group.SetMyPick(element, Totems.byKey[key] and key or nil)
+		return true
+	end
 	local label = ns.L.TIP_CELL:format(Roster.ShortName(Group.Shown().roster, name), ns.L[element])
 	return Group.EditAll({ { name = name, element = element, key = key } }, label)
 end
@@ -979,7 +1051,7 @@ function Group.LatestChange()
 	local latestName, latestElement, latest
 	for _, shaman in ipairs(group.roster.shamans) do
 		for element, cell in pairs(group.plan.rows[shaman.name] or {}) do
-			if Assignments.IsNewer(cell, latest) then
+			if Assignments.IsNewer(cell, latest) and not group.plan:IsLocked(shaman.name, element) then
 				latestName, latestElement, latest = shaman.name, element, cell
 			end
 		end

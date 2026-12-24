@@ -679,6 +679,7 @@ function TestTrust:testManyRefusedNamesStillFitInOneMessage()
 			refused = names,
 			version = "1.0.0-rc1",
 			openTo = { guild = true, friends = true },
+			locked = { air = "windfury", earth = "strength", water = "manaspring", fire = "searing" },
 		})
 	end
 	local hello = Encode(refused)

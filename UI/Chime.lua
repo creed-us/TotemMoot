@@ -135,11 +135,12 @@ end
 -- When to play
 -------------------------------------------------------------------------------
 
---- True if any shaman in the group has been assigned a totem.
+--- True if any shaman in the group has been assigned a totem. Totems that shamans have locked themselves
+-- don't count.
 local function HasAssignments(group)
 	for _, shaman in ipairs(group.roster.shamans) do
 		for _, element in ipairs(ns.Totems.ELEMENTS) do
-			if group.plan:Totem(shaman.name, element) then
+			if group.plan:Totem(shaman.name, element) and not group.plan:IsLocked(shaman.name, element) then
 				return true
 			end
 		end

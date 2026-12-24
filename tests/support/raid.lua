@@ -123,7 +123,8 @@ local function Connect(self, member, savedVariables, isReload)
 		c.class, c.version = member.class, member.version
 		c.now = self.clock
 		c.reloading = isReload or false
-		env.TotemMootCharDB = savedVariables
+		-- Not nil, because `env` would then return the saved data of an earlier test.
+		env.TotemMootDB, env.TotemMootCharDB = false, savedVariables or false
 		UpdateRoster(self, player)
 
 		env.C_Timer.After = function(delay, action)
@@ -239,7 +240,7 @@ function M:Edit(editor, shaman, element, key)
 	return self.players[editor].ns.Group.Edit(shaman .. " " .. member.surname, element, key)
 end
 
---- Returns the plan as one client has it, as text.
+--- Returns the plan and the locked slots as one client has them, as text.
 function M:View(first, isIncluded)
 	local lines = {}
 	local group = self.players[first].ns.Group.Shown()
@@ -249,6 +250,10 @@ function M:View(first, isIncluded)
 			local cell = group.plan:Cell(shaman.name, element)
 			if cell then
 				lines[#lines + 1] = table.concat({ shaman.name, element, cell.totem, cell.by, cell.at }, " ")
+			end
+			if group.plan:IsLocked(shaman.name, element) then
+				lines[#lines + 1] =
+					table.concat({ shaman.name, element, "locked", group.plan:Choice(shaman.name, element) }, " ")
 			end
 		end
 	end

@@ -1,8 +1,8 @@
 local _, ns = ...
 
 --- The Fill Gaps button and the panel with its suggested changes. Changes are made only when the
--- player clicks Accept. Shamans who don't follow the player's assignments are left out. The player can
--- still assign totems to them on the board.
+-- player clicks Accept. Locked slots and shamans who don't follow the player's assignments are left out.
+-- The player can still assign totems to those shamans on the board.
 
 local FillGaps = {}
 ns.FillGaps = FillGaps
@@ -29,8 +29,8 @@ local function Suggest(essentialsOnly)
 	local function IsLeftOut(name)
 		return Group.CanEdit(name) and Group.IgnoresAssignments(name, group.roster.me)
 	end
-	local changes, unmet = ns.Suggest.Fill(encounter, group.roster, group.plan, group.known, function(name)
-		return Group.CanEdit(name) and not IsLeftOut(name)
+	local changes, unmet = ns.Suggest.Fill(encounter, group.roster, group.plan, group.known, function(name, element)
+		return Group.CanAssign(name, element) and not IsLeftOut(name)
 	end, essentialsOnly)
 
 	local leftOut = {}

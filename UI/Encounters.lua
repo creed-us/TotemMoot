@@ -4,8 +4,9 @@ local _, ns = ...
 -- which of its recommended totems are assigned. Clicking a totem assigns it. Without an encounter,
 -- the bar shows the basic totems.
 --
--- The selection changes only when the player picks an encounter, targets or points at a boss the
--- addon knows, or kills the selected one with that option on. Entering a zone doesn't change it.
+-- The selection changes only when the player picks an encounter, or kills the selected boss with that
+-- option on. Entering a zone doesn't change it. The addon can't recognize a boss that is targeted or
+-- under the mouse, because the game hides the identity of creatures in raids.
 --
 -- If the "totemsByGroup" option is on, group-only totems are shown in the heading of each raid
 -- group instead. The board calls RefreshGroup for each heading.
@@ -71,29 +72,6 @@ local function Select(id)
 	Group.NotifyChanged() -- the board's warnings and headings depend on the encounter
 end
 
---- Selects the encounter of a living boss, if the player is the leader or an assistant.
-local function SelectUnit(unit)
-	local roster = Group.Shown().roster
-	if Group.IsPreview() or not roster.inGroup or not Roster.IsLeading(roster, roster.me) then
-		return
-	end
-	local guid = UnitGUID(unit)
-	if issecretvalue(guid) or not guid or UnitIsDead(unit) then
-		return -- the client can hide a unit's identity, for example during an encounter
-	end
-	local kind, _, _, _, _, npc = strsplit("-", guid)
-	local encounter = (kind == "Creature" or kind == "Vehicle") and Encounters.byNPC[tonumber(npc)]
-	if encounter and encounter ~= Selected() then
-		Select(encounter.id)
-	end
-end
-
---- Selects the encounter of the targeted boss. The board calls this only when it opens, so that a
--- change of target doesn't affect a board that is in use.
-function EncounterStrip.SelectTarget()
-	SelectUnit("target")
-end
-
 --- Returns the recommendations to show in each raid group's heading. Empty if they are all shown
 -- in the encounter bar.
 function EncounterStrip.PerGroup()
@@ -113,20 +91,22 @@ end
 -- Recommended totems
 -------------------------------------------------------------------------------
 
---- True if a chip's menu can include this shaman. The player must be allowed to edit them, and
--- they must be in the chip's raid group, if it has one. For a totem to avoid, only shamans who
--- have it assigned are included.
-local function IsOffered(chip, shaman)
-	local key = chip.advice.keys[1]
-	return Group.CanEdit(shaman.name)
+--- True if a chip's menu can include this shaman for the totem `key`. The player must be allowed to
+-- assign it, and the shaman must be in the chip's raid group, if it has one. For a totem to avoid, only
+-- shamans who have it assigned are included.
+local function IsOffered(chip, shaman, key)
+	local element = Totems.byKey[key].element
+	return Group.CanAssign(shaman.name, element)
 		and (not chip.group or shaman.group == chip.group)
-		and (not chip.advice.avoid or Group.Shown().plan:Totem(shaman.name, Totems.byKey[key].element) == key)
+		and (not chip.advice.avoid or Group.Shown().plan:Totem(shaman.name, element) == key)
 end
 
 local function CanClick(chip)
 	for _, shaman in ipairs(Group.Shown().roster.shamans) do
-		if IsOffered(chip, shaman) then
-			return true
+		for _, key in ipairs(chip.advice.keys) do
+			if IsOffered(chip, shaman, key) then
+				return true
+			end
 		end
 	end
 	return false
@@ -140,7 +120,7 @@ local function AddShamans(root, chip, key)
 	local free, busy = {}, {}
 	for _, shaman in ipairs(group.roster.shamans) do
 		local known = group.known[shaman.name]
-		if IsOffered(chip, shaman) and (chip.advice.avoid or not known or known[key]) then
+		if IsOffered(chip, shaman, key) and (chip.advice.avoid or not known or known[key]) then
 			local current = group.plan:Totem(shaman.name, element)
 			local isOwnChoice = group.plan:Choice(shaman.name, element) == ns.Assignments.OWN_CHOICE
 			local replaces = isOwnChoice and L.OWN_CHOICE
@@ -732,13 +712,6 @@ end
 -- Automatic selection
 -------------------------------------------------------------------------------
 
-local function OnMouseover()
-	local isChoosing = strip and strip.popup:IsVisible()
-	if not InCombatLockdown() and not isChoosing then
-		SelectUnit("mouseover")
-	end
-end
-
 --- When the selected boss dies, selects the next one in the zone that is still alive.
 local function OnEncounterEnd(_, id, _, _, _, success)
 	if success ~= 1 or Group.IsPreview() or id ~= ns.Settings.account.encounter then
@@ -761,17 +734,11 @@ local function OnEncounterEnd(_, id, _, _, _, success)
 	end
 end
 
---- Handles `event` only while `option` is on.
-local function HandleWhile(option, event, handler)
-	local function Update(isOn)
-		(isOn and ns.Events.On or ns.Events.Off)(event, handler)
-	end
-	ns.Options.OnChange(option, Update)
-	Update(ns.Options.Get(option))
-end
-
 --- Call at login.
 function EncounterStrip.Start()
-	HandleWhile("selectHovered", "UPDATE_MOUSEOVER_UNIT", OnMouseover)
-	HandleWhile("selectNext", "ENCOUNTER_END", OnEncounterEnd)
+	local function Update(isOn)
+		(isOn and ns.Events.On or ns.Events.Off)("ENCOUNTER_END", OnEncounterEnd)
+	end
+	ns.Options.OnChange("selectNext", Update)
+	Update(ns.Options.Get("selectNext"))
 end
