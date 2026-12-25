@@ -60,44 +60,73 @@ function Widgets.Resize(window, percent)
 	end
 end
 
+--- Shows a frame at the same size as `owner`, whichever parents the two have.
+function Widgets.MatchScale(frame, owner)
+	frame:SetScale(owner:GetEffectiveScale() / UIParent:GetEffectiveScale())
+end
+
+--- Creates a hidden frame with the look of a tooltip and an opaque background. `host` is described in
+-- UI/Gamepad.lua.
+function Widgets.NewPanel(host, width, height)
+	local panel = CreateFrame("Frame", nil, host, "TooltipBackdropTemplate")
+	panel:Hide()
+	panel:SetSize(width, height)
+	panel:EnableMouse(true)
+	local background = panel:CreateTexture(nil, "BACKGROUND", nil, 1)
+	background:SetPoint("TOPLEFT", 4, -4)
+	background:SetPoint("BOTTOMRIGHT", -4, 4)
+	background:SetColorTexture(0.05, 0.05, 0.05, 1)
+	return panel
+end
+
 local openPopup
 
 --- Creates a hidden panel centered on `parent`, with a title, an Accept button and a Cancel
 -- button. Only one such panel is open at a time. `onClosed` is optional, and is called
--- whichever way the panel is closed.
+-- whichever way the panel is closed. With a controller, the player starts on `popup.start`, which is the
+-- Accept button unless it is changed.
 function Widgets.NewPopup(parent, width, height, onAccept, onClosed)
-	local popup = CreateFrame("Frame", nil, parent, "TooltipBackdropTemplate")
-	popup:Hide()
+	local popup
+	local function Close()
+		popup:Hide()
+	end
+	local host = ns.Gamepad.NewHost(true, Close)
+	popup = Widgets.NewPanel(host, width, height)
 	popup:SetFrameStrata("DIALOG")
-	popup:SetSize(width, height)
-	popup:SetPoint("CENTER", 0, -20)
-	popup:EnableMouse(true)
-	local background = popup:CreateTexture(nil, "BACKGROUND", nil, 1) -- hides the parent behind the panel
-	background:SetPoint("TOPLEFT", 4, -4)
-	background:SetPoint("BOTTOMRIGHT", -4, 4)
-	background:SetColorTexture(0.05, 0.05, 0.05, 1)
+	popup:SetPoint("CENTER", parent, "CENTER", 0, -20)
+	parent:HookScript("OnHide", Close)
 
 	popup.title = Widgets.NewText(popup, "GameFontNormal", 14, -12, "")
-	popup.cancel = Widgets.NewButton(popup, 110, ns.L.POPUP_CANCEL, function()
-		popup:Hide()
-	end)
+	popup.cancel = Widgets.NewButton(popup, 110, ns.L.POPUP_CANCEL, Close)
 	popup.cancel:SetPoint("BOTTOMRIGHT", -12, 12)
 	popup.accept = Widgets.NewButton(popup, 110, ns.L.POPUP_ACCEPT, onAccept)
 	popup.accept:SetPoint("RIGHT", popup.cancel, "LEFT", -6, 0)
+	popup.start = popup.accept
+	popup.owner = parent
 
 	popup:SetScript("OnShow", function(self)
 		if openPopup and openPopup ~= self then
 			openPopup:Hide()
 		end
 		openPopup = self
+		Widgets.MatchScale(self, parent)
+		ns.Gamepad.Focus(host, self.start)
 	end)
 	popup:SetScript("OnHide", function(self)
 		if onClosed then
 			onClosed(self)
 		end
-		self:Hide() -- also runs when the window is closed, so that the panel doesn't reappear with it
+		self:Hide() -- also runs when the whole interface is hidden, so that the panel doesn't reappear with it
+		ns.Gamepad.Release(host)
 	end)
 	return popup
+end
+
+--- Gives the open panel the size of its window again. Call this when the window's size changes.
+function Widgets.ResizePopup()
+	if openPopup then
+		Widgets.MatchScale(openPopup, openPopup.owner)
+	end
 end
 
 --- Creates a dropdown. `buildMenu(root)` is called each time the dropdown needs its menu or its
@@ -106,9 +135,7 @@ function Widgets.NewDropdown(parent, x, y, width, buildMenu)
 	local dropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
 	dropdown:SetPoint("TOPLEFT", x, y)
 	dropdown:SetWidth(width)
-	dropdown:SetupMenu(function(_, root)
-		buildMenu(root)
-	end)
+	ns.Menus.SetUp(dropdown, buildMenu)
 	return dropdown
 end
 
@@ -116,7 +143,7 @@ end
 function Widgets.NewGearButton(panel, tab)
 	local gear = CreateFrame("DropdownButton", nil, panel, "UIPanelIconDropdownButtonTemplate")
 	gear:SetPoint("TOPRIGHT", -15, -33)
-	gear:SetupMenu(function(_, root)
+	ns.Menus.SetUp(gear, function(root)
 		ns.Options.FillMenu(root, tab)
 	end)
 	Widgets.SetTooltip(gear, function()

@@ -51,6 +51,13 @@ local function SetBlocked(isBlocked)
 	ns.Group.NotifyChanged()
 end
 
+--- Returns the messages of an item. If building them fails, the player sees the error and the item is
+-- skipped, so that it doesn't block the others.
+local function Build(item)
+	local isBuilt, messages = xpcall(item.build, CallErrorHandler)
+	return isBuilt and messages or {}
+end
+
 local function Channel()
 	if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
 		return "INSTANCE_CHAT"
@@ -68,7 +75,7 @@ function Pump()
 			return PumpAfter(BLOCKED_DELAY)
 		end
 
-		item.messages = item.messages or item.build()
+		item.messages = item.messages or Build(item)
 		if not item.messages[1] then
 			table.remove(queue, 1)
 		else

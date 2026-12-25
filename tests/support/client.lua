@@ -136,6 +136,9 @@ function M.NewWidget(parent)
 	function widget:GetScale()
 		return self.scale or 1
 	end
+	function widget:GetEffectiveScale()
+		return self:GetScale() * (self.parent and self.parent:GetEffectiveScale() or 1)
+	end
 	function widget:SetHeight(height)
 		self.height = height
 	end
@@ -165,6 +168,12 @@ function M.NewWidget(parent)
 	end
 	function widget:SetEnabled(enabled)
 		self.enabled = enabled
+	end
+	function widget:IsEnabled()
+		return self.enabled
+	end
+	function widget:OpenMenu() -- the game's own menu of a dropdown
+		self.opened = true
 	end
 	function widget:SetSelectionText(getText)
 		self.getText = getText
@@ -284,6 +293,17 @@ function M.New()
 			client.chat[#client.chat + 1] = text
 		end,
 	}
+	-- What the addon passes to this is shown to the player as an error. Here it is raised by the next timer,
+	-- so that the test fails, unless the test sets client.onError.
+	CallErrorHandler = function(message)
+		if client.onError then
+			client.onError(message)
+		else
+			C_Timer.After(0, function()
+				error(message, 0)
+			end)
+		end
+	end
 	C_Timer = {
 		After = function(_, callback)
 			client.timers[#client.timers + 1] = callback
@@ -445,6 +465,8 @@ function M.New()
 			GeneralError = 9,
 			AddOnMessageLockdown = 11,
 		},
+		AddOnRestrictionType = { Combat = 0, Encounter = 1 },
+		AddOnRestrictionState = { Inactive = 0, Activating = 1, Active = 2 },
 	}
 	client.whispers = {} -- array of { to, text }
 	client.colorblind = false
@@ -621,6 +643,7 @@ function M.New()
 	MacroFrame = nil
 	StaticPopupDialogs = {}
 	StaticPopup_Show = function(which, text1, text2, data)
+		assert(not client.gamepad, "the game's popups don't work with a controller")
 		client.popup = { which = which, text1 = text1, text2 = text2, data = data }
 	end
 	UISpecialFrames = {}
@@ -628,6 +651,7 @@ function M.New()
 	PanelTemplates_SetTab = function() end
 	MenuUtil = {
 		CreateContextMenu = function(owner, generator)
+			assert(not client.gamepad, "the game's menus don't work with a controller")
 			client.menu = M.NewWidget()
 			client.menu:SetupMenu(function(_, root)
 				generator(owner, root)
@@ -668,6 +692,95 @@ function M.New()
 	end
 	C_AddOns.IsAddOnLoaded = function(name)
 		return name == client.otherAddon
+	end
+
+	-- The game's controller interface. client.gamepad turns it on. client.focus is the frame with the
+	-- D-pad, client.selected the button it was moved to, and client.shownFrames the registered frames. As in
+	-- the game, nothing can be registered in combat.
+	client.gamepad, client.restricted = false, false
+	client.shownFrames, client.skipped, client.stops = {}, {}, {}
+	local returnTo = {}
+	local function Check()
+		assert(client.gamepad, "called without a controller")
+		assert(not client.restricted, "blocked in combat")
+	end
+	local function Show(frame)
+		Check()
+		assert(not tContains(client.shownFrames, frame), "registered twice")
+		table.insert(client.shownFrames, frame)
+		client.focus, client.selected = frame, nil
+	end
+	local function Hide(frame)
+		Check()
+		for index, shown in ipairs(client.shownFrames) do
+			if shown == frame then
+				table.remove(client.shownFrames, index)
+			end
+		end
+		if client.focus == frame then
+			client.focus, client.selected = returnTo[frame] or client.shownFrames[1], nil
+		end
+		returnTo[frame] = nil
+	end
+	InputUtil = {
+		IsGamepadUIEnabled = function()
+			return client.gamepad
+		end,
+	}
+	C_RestrictedActions = {
+		IsAddOnRestrictionActive = function(kind)
+			return kind == Enum.AddOnRestrictionType.Combat and client.restricted
+		end,
+	}
+	GamepadMode = {
+		FrameControlsManager = {
+			FrameShown = function(_, frame)
+				Show(frame)
+			end,
+			FrameHidden = function(_, frame)
+				Hide(frame)
+			end,
+			HandlePopupShown = function(_, frame)
+				local previous = client.focus
+				Show(frame)
+				returnTo[frame] = previous
+			end,
+			HandlePopupHide = function(_, frame)
+				Hide(frame)
+			end,
+		},
+	}
+	SmartNavigation = {
+		SetTargetButtonForFrame = function(_, frame, button)
+			Check()
+			if client.focus == frame then
+				client.selected = button
+			end
+		end,
+		RemovePanelInfo = function()
+			Check()
+		end,
+	}
+	SmartNavigation_MarkFrameIgnored = function(frame)
+		Check()
+		client.skipped[frame] = true
+	end
+	SmartNavigation_MarkFrameFocusable = function(frame)
+		Check()
+		client.stops[frame] = true
+	end
+	function client:StartCombat()
+		self:Fire("ADDON_RESTRICTION_STATE_CHANGED", 0, 1)
+		self.restricted, self.inCombat = true, true
+		self:Fire("PLAYER_REGEN_DISABLED")
+	end
+	function client:EndCombat()
+		self.restricted, self.inCombat = false, false
+		self:Fire("ADDON_RESTRICTION_STATE_CHANGED", 0, 0)
+		self:Fire("PLAYER_REGEN_ENABLED")
+	end
+	function client:PressB()
+		assert(self.focus.SmartNavigationCloseHandler(self.focus) == true)
 	end
 
 	TotemMootDB, TotemMootCharDB = nil, nil

@@ -13,6 +13,7 @@ local SPECS = {
 	"macros_spec",
 	"calls_spec",
 	"window_spec",
+	"gamepad_spec",
 	"plan_spec",
 	"group_spec",
 	"trust_spec",

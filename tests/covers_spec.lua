@@ -57,6 +57,33 @@ function TestCovers:testAMarkReachesEveryoneAndBelongsToOneEncounter()
 	AssertAll(raid, ONYXIA, "", "after it was removed")
 end
 
+--- An error in one kind of message must not keep the others from being sent, also not after /reload, when
+-- the mark is sent again.
+function TestCovers:testAMarkThatCannotBeSentDoesNotBlockTheRest()
+	local raid, errors = NewRaid(), 0
+	local function Break()
+		local lead = raid.players.Lead
+		lead.client.onError = function()
+			errors = errors + 1
+		end
+		lead.ns.Codec.EncodeCovers = function()
+			error("broken")
+		end
+	end
+	local function AssertShared(key)
+		raid:Edit("Lead", "Sham", "air", key)
+		raid:Run(SETTLE)
+		lu.assertEquals(raid.players.Sham.ns.Group.Live().plan:Totem("Sham Three", "air"), key)
+	end
+	Break()
+	Set(raid, "Lead", ONYXIA, "fireresist", "Pal Four")
+	AssertShared("windfury")
+	lu.assertTrue(errors > 0, "the error is still reported")
+	raid:Reload("Lead")
+	Break()
+	AssertShared("grounding")
+end
+
 function TestCovers:testLateJoinersAndReloadsGetTheMarks()
 	local raid = NewRaid()
 	Set(raid, "Lead", WILD_KING, "natureresist", "Hunt Five")

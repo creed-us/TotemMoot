@@ -22,6 +22,7 @@ local ELEMENT_ROW_SPACING = ROW_HEIGHT + 14 -- includes space for each row's hea
 local OPTIONS_TOP = ROWS_TOP - 3 * ELEMENT_ROW_SPACING - ROW_HEIGHT - 10
 local FOLLOW_SPACING = 32
 local FOOTER_WIDTH = 330
+local REPLACE_WIDTH = 340 -- the panel that asks before replacing a macro
 local SEQUENCE_ICON = "Interface\\Icons\\Ability_Shaman_TotemRelocation" -- the Totemic Call icon
 local COLUMN_TOTEM, COLUMN_SEQUENCE, COLUMN_LOCK, COLUMN_MACRO, COLUMN_FIX = 72, 312, 374, 436, 498
 local MACRO_ICON_OFFSET, ICON_SIZE = 30, 26 -- the icon is to the right of its checkbox
@@ -92,10 +93,33 @@ StaticPopupDialogs.TOTEMMOOT_REPLACE_MACRO = {
 	hideOnEscape = true,
 }
 
+--- Asks in a panel of our own. With a controller, the game's popups have the same problem as its menus; see
+-- UI/Menus.lua.
+local function AskInPanel(kind)
+	local popup = panel.replace
+	if not popup then
+		popup = Widgets.NewPopup(panel, REPLACE_WIDTH, REPLACE_WIDTH, function()
+			panel.replace:Hide()
+			Change(MacroWriter.Overwrite, panel.replace.kind)
+		end)
+		popup.start = popup.cancel -- so that pressing the button twice doesn't replace anything
+		popup.title:SetWidth(REPLACE_WIDTH - 28)
+		popup.title:SetJustifyH("LEFT")
+		popup.title:SetFontObject("GameFontHighlight")
+		panel.replace = popup
+	end
+	popup.kind = kind
+	popup.title:SetText(L.REPLACE_CONFIRM:format(MacroWriter.NAMES[kind], MacroWriter.Body(kind)))
+	popup:SetHeight(popup.title:GetStringHeight() + 60)
+	popup:Show()
+end
+
 --- Creating a missing macro again needs no confirmation. Replacing the player's text does.
 local function FixMacro(kind)
 	if MacroWriter.State(kind) == "missing" then
 		Change(MacroWriter.Overwrite, kind)
+	elseif ns.Gamepad.IsOn() then
+		AskInPanel(kind)
 	else
 		StaticPopup_Show("TOTEMMOOT_REPLACE_MACRO", MacroWriter.NAMES[kind], MacroWriter.Body(kind), kind)
 	end
@@ -127,12 +151,19 @@ local function NewMacroButton(parent, x, y, getKind)
 		end
 	end
 	button:SetScript("OnDragStart", PickUp)
-	button:SetScript("OnClick", PickUp)
+	button:SetScript("OnClick", function()
+		if not ns.Gamepad.IsOn() then -- a controller can't place what the cursor holds
+			PickUp()
+		end
+	end)
 
 	SetTooltip(button, function()
 		GameTooltip:SetText(MacroWriter.NAMES[getKind()], 1, 1, 1)
 		GameTooltip:AddLine(MacroWriter.Body(getKind()), 0.8, 0.8, 0.8, true)
-		GameTooltip:AddLine(InCombatLockdown() and L.TIP_PICKUP_COMBAT or L.TIP_PICKUP, nil, nil, nil, true)
+		local tip = ns.Gamepad.IsOn() and L.TIP_PICKUP_GAMEPAD
+			or InCombatLockdown() and L.TIP_PICKUP_COMBAT
+			or L.TIP_PICKUP
+		GameTooltip:AddLine(tip, nil, nil, nil, true)
 	end)
 	return button
 end
@@ -220,6 +251,7 @@ local function NewDifferenceTip(row)
 			GameTooltip:AddLine(text:format(Spells.DisplayName(other)), nil, nil, nil, true)
 		end
 	end)
+	ns.Gamepad.StopAt(tip)
 	return tip
 end
 

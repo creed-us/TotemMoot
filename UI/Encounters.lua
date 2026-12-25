@@ -24,7 +24,7 @@ ns.EncounterStrip = EncounterStrip
 
 local L = ns.L
 local Coverage, Covers, Encounters, Group = ns.Coverage, ns.Covers, ns.Encounters, ns.Group
-local Roster, Totems, Widgets = ns.Roster, ns.Totems, ns.Widgets
+local Gamepad, Roster, Totems, Widgets = ns.Gamepad, ns.Roster, ns.Totems, ns.Widgets
 
 local PICKER_WIDTH, STRIP_HEIGHT = 216, 26
 local ARROW_WIDTH, ARROW_GAP = 26, 4 -- the buttons on either side of the encounter's name
@@ -221,7 +221,7 @@ local function AddCovers(root, chip)
 end
 
 local function OpenAssignMenu(chip)
-	MenuUtil.CreateContextMenu(chip, function(_, root)
+	ns.Menus.Open(chip, function(root)
 		for _, key in ipairs(chip.advice.keys) do
 			root:CreateTitle((chip.advice.avoid and L.ASSIGN_REMOVE or L.ASSIGN_TITLE):format(Widgets.TotemName(key)))
 			AddShamans(root, chip, key)
@@ -674,7 +674,13 @@ local function RefreshList()
 end
 
 local function CreatePopup()
-	local popup = CreateFrame("Frame", nil, strip, "TooltipBackdropTemplate")
+	local popup
+	local function Close()
+		popup:Hide()
+	end
+	local host = Gamepad.NewHost(true, Close)
+	strip:HookScript("OnHide", Close)
+	popup = CreateFrame("Frame", nil, host, "TooltipBackdropTemplate")
 	popup:Hide()
 	popup:SetFrameStrata("DIALOG")
 	popup:SetSize(LIST_WIDTH, LIST_HEIGHT)
@@ -693,14 +699,13 @@ local function CreatePopup()
 	end)
 	popup.search:SetAltArrowKeyMode(false) -- lets the arrow keys work without Alt
 	popup.search:SetScript("OnArrowPressed", OnArrowPressed)
-	popup.search:SetScript("OnEscapePressed", function()
-		popup:Hide()
-	end)
+	popup.search:SetScript("OnEscapePressed", Close)
 
 	local scroll = CreateFrame("ScrollFrame", nil, popup, "ScrollFrameTemplate")
 	scroll:SetPoint("TOPLEFT", 8, -36)
 	scroll:SetPoint("BOTTOMRIGHT", -26, 8)
 	scroll.ScrollBar:SetHideIfUnscrollable(true)
+	Gamepad.Skip(scroll.ScrollBar)
 	popup.scroll = scroll
 	popup.list = CreateFrame("Frame", nil, scroll)
 	popup.list:SetSize(LIST_WIDTH - 40, 1)
@@ -716,13 +721,18 @@ local function CreatePopup()
 		self:RegisterEvent("UPDATE_INSTANCE_INFO")
 		RequestRaidInfo() -- the game answers with UPDATE_INSTANCE_INFO
 		self.search:SetText("")
-		self.search:SetFocus()
+		if not Gamepad.IsOn() then
+			self.search:SetFocus()
+		end
 		RefreshList()
+		Widgets.MatchScale(self, strip)
+		Gamepad.Focus(host, self.list.lines[self.index])
 	end)
 	popup:SetScript("OnHide", function(self)
 		self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
 		self:UnregisterEvent("UPDATE_INSTANCE_INFO")
-		self:Hide() -- also runs when the window is closed, so the list doesn't reappear with it
+		self:Hide() -- also runs when the whole interface is hidden, so that the list doesn't reappear with it
+		Gamepad.Release(host)
 	end)
 	popup:SetScript("OnEvent", function(self, event)
 		if event == "UPDATE_INSTANCE_INFO" then

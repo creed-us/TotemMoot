@@ -45,7 +45,7 @@ function M.Start(before)
 		c.writes = c.writes + 1
 	end
 
-	Constants = { MacroConsts = { MAX_CHARACTER_MACROS = 30 } }
+	Constants = { MacroConsts = { MAX_ACCOUNT_MACROS = 120, MAX_CHARACTER_MACROS = 30 } }
 	C_ActionBar = {
 		GetMultiCastBarIndex = function()
 			return 12
@@ -92,7 +92,13 @@ function M.Start(before)
 			return a.name < b.name
 		end)
 	end
+	c.accountMacros = {} -- array of { name, body }
 	GetMacroIndexByName = function(name)
+		for index, macro in ipairs(c.accountMacros) do
+			if macro.name == name then
+				return index
+			end
+		end
 		for index, macro in ipairs(c.macros) do
 			if macro.name == name then
 				return 120 + index
@@ -105,12 +111,15 @@ function M.Start(before)
 		return macro.name, 1, macro.body
 	end
 	GetNumMacros = function()
-		return 0, c.fullMacros and 30 or #c.macros
+		return c.fullAccount and 120 or #c.accountMacros, c.fullMacros and 30 or #c.macros
 	end
 	CreateMacro = function(name, _, body, perCharacter)
 		Write()
-		assert(perCharacter, "macros belong to the character")
 		assert(#name <= 16 and #body <= 255)
+		if not perCharacter then
+			table.insert(c.accountMacros, { name = name, body = body })
+			return #c.accountMacros
+		end
 		table.insert(c.macros, { name = name, body = body })
 		Sort()
 		return GetMacroIndexByName(name)

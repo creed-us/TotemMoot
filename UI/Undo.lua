@@ -31,29 +31,41 @@ local function Describe(edits)
 	return lines
 end
 
-local function OpenMenu(owner)
-	MenuUtil.CreateContextMenu(owner, function(_, root)
-		root:CreateTitle(L.RESTORE)
-		for _, save in ipairs(History.Saves()) do
-			local edits = History.Changes(save)
-			local title = save.kind == "closed" and L.RESTORE_CLOSED or save.name or L.RESTORE_ENCOUNTER
-			local count = #edits == 0 and L.RESTORE_SAME
-				or #edits == 1 and L.RESTORE_ONE
-				or L.RESTORE_CHANGES:format(#edits)
-			local entry = root:CreateButton(L.RESTORE_ENTRY:format(title, date("%H:%M", save.at), count), function()
-				History.Restore(save)
+--- Adds an entry to a menu for each saved set.
+local function AddSaves(root)
+	for _, save in ipairs(History.Saves()) do
+		local edits = History.Changes(save)
+		local title = save.kind == "closed" and L.RESTORE_CLOSED or save.name or L.RESTORE_ENCOUNTER
+		local count = #edits == 0 and L.RESTORE_SAME
+			or #edits == 1 and L.RESTORE_ONE
+			or L.RESTORE_CHANGES:format(#edits)
+		local entry = root:CreateButton(L.RESTORE_ENTRY:format(title, date("%H:%M", save.at), count), function()
+			History.Restore(save)
+		end)
+		entry:SetEnabled(#edits > 0)
+		if #edits > 0 then
+			entry:SetTooltip(function(tooltip)
+				GameTooltip_SetTitle(tooltip, title)
+				for _, line in ipairs(Describe(edits)) do
+					GameTooltip_AddNormalLine(tooltip, line)
+				end
 			end)
-			entry:SetEnabled(#edits > 0)
-			if #edits > 0 then
-				entry:SetTooltip(function(tooltip)
-					GameTooltip_SetTitle(tooltip, title)
-					for _, line in ipairs(Describe(edits)) do
-						GameTooltip_AddNormalLine(tooltip, line)
-					end
-				end)
-			end
 		end
+	end
+end
+
+local function OpenMenu(owner)
+	ns.Menus.Open(owner, function(root)
+		root:CreateTitle(L.RESTORE)
+		AddSaves(root)
 	end)
+end
+
+--- Adds the saved sets to a menu as a submenu, if there are any.
+function Undo.AddSubmenu(root)
+	if #History.Saves() > 0 then
+		AddSaves(root:CreateButton(L.RESTORE))
+	end
 end
 
 --- Updates the buttons. Called each time the board is redrawn.
@@ -85,7 +97,8 @@ function Undo.Create(parent)
 		GameTooltip:SetText(L.UNDO, 1, 1, 1)
 		GameTooltip:AddLine(label and L.UNDO_TIP:format(label) or L.UNDO_NOTHING, 1, 0.82, 0, true)
 		if #History.Saves() > 0 then
-			GameTooltip:AddLine(label and L.UNDO_RIGHT_CLICK or L.UNDO_CLICK, 0.4, 0.9, 0.4, true)
+			local other = ns.Gamepad.IsOn() and L.UNDO_GEAR or L.UNDO_RIGHT_CLICK
+			GameTooltip:AddLine(label and other or L.UNDO_CLICK, 0.4, 0.9, 0.4, true)
 		else
 			GameTooltip:AddLine(L.UNDO_NO_SAVES, 0.8, 0.8, 0.8, true)
 		end

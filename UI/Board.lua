@@ -51,7 +51,7 @@ end
 
 local function OpenMenu(cell)
 	local name, element = cell.name, cell.element
-	MenuUtil.CreateContextMenu(cell, function(_, root)
+	ns.Menus.Open(cell, function(root)
 		local group = Group.Shown()
 		local known = group.known[name]
 		local function IsSelected(key)
@@ -263,6 +263,7 @@ local function NewRow(parent)
 	Widgets.SetTooltip(row.nameArea, function()
 		BuildNameTooltip(row)
 	end)
+	ns.Gamepad.StopAt(row.nameArea)
 
 	row.role = row:CreateTexture(nil, "ARTWORK")
 	row.role:SetSize(16, 16)
@@ -496,6 +497,7 @@ function Board.Create(window)
 	scroll:SetPoint("TOPLEFT", 6, -5)
 	scroll:SetPoint("BOTTOMRIGHT", -SCROLL_BAR_SPACE, 5)
 	scroll.ScrollBar:SetHideIfUnscrollable(true)
+	ns.Gamepad.Skip(scroll.ScrollBar)
 	panel.list = CreateFrame("Frame", nil, scroll)
 	panel.list:SetSize(LIST_WIDTH, 1)
 	panel.list.rows, panel.list.headings = {}, {}

@@ -7,7 +7,7 @@ local TrustedList = {}
 ns.TrustedList = TrustedList
 
 local L = ns.L
-local Trust, Widgets = ns.Trust, ns.Widgets
+local Gamepad, Trust, Widgets = ns.Gamepad, ns.Trust, ns.Widgets
 
 local WIDTH, HEIGHT = 360, 420
 local MARGIN, LINE_HEIGHT, BUTTON_WIDTH = 16, 22, 106
@@ -16,7 +16,7 @@ local MAX_LETTERS = 60
 local MENU_HEIGHT = 400
 local HEADINGS = { players = L.TRUSTED_PLAYERS, guilds = L.TRUSTED_GUILDS }
 
-local window
+local window, host
 
 -------------------------------------------------------------------------------
 -- Names
@@ -167,7 +167,10 @@ end
 -------------------------------------------------------------------------------
 
 local function CreateWindow()
-	window = CreateFrame("Frame", "TotemMootTrustedFrame", UIParent, "DefaultPanelTemplate")
+	host = Gamepad.NewHost(true, function()
+		window:Hide()
+	end)
+	window = CreateFrame("Frame", "TotemMootTrustedFrame", host, "DefaultPanelTemplate")
 	window:Hide()
 	window:SetFrameStrata("DIALOG") -- above the Moot Board and the game's options
 	window:SetToplevel(true)
@@ -219,6 +222,7 @@ local function CreateWindow()
 	scroll:SetPoint("TOPLEFT", 6, -5)
 	scroll:SetPoint("BOTTOMRIGHT", -24, 5)
 	scroll.ScrollBar:SetHideIfUnscrollable(true)
+	Gamepad.Skip(scroll.ScrollBar)
 	window.list = CreateFrame("Frame", nil, scroll)
 	window.list:SetSize(WIDTH - 60, 1)
 	window.list.lines = {}
@@ -227,9 +231,13 @@ local function CreateWindow()
 	window.empty:SetPoint("CENTER")
 	window.empty:SetText(L.TRUSTED_EMPTY)
 
-	window:SetScript("OnShow", TrustedList.Refresh)
+	window:SetScript("OnShow", function(self)
+		TrustedList.Refresh()
+		Gamepad.Focus(host, self.fromGroup)
+	end)
 	window:SetScript("OnHide", function(self)
 		self.message:SetText("")
+		Gamepad.Release(host)
 	end)
 end
 

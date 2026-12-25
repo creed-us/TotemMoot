@@ -126,9 +126,14 @@ StaticPopupDialogs.TOTEMMOOT_SOUND = {
 	hideOnEscape = true,
 }
 
---- Asks the player for a sound.
+--- Asks the player for a sound. With a controller, the game's popups have the same problem as its menus; see
+-- UI/Menus.lua.
 function Chime.AskForSound()
-	StaticPopup_Show("TOTEMMOOT_SOUND", L.CHIME_PROMPT)
+	if ns.Gamepad.IsOn() then
+		ns.Print(L.CHIME_KEYBOARD)
+	else
+		StaticPopup_Show("TOTEMMOOT_SOUND", L.CHIME_PROMPT)
+	end
 end
 
 -------------------------------------------------------------------------------

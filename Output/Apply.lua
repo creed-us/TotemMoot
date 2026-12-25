@@ -28,7 +28,7 @@ end
 
 --- True if the macro window has unsaved text, or if its name and icon popup is open. The
 -- window's own `textChanged` flag can't be used, because selecting a macro also sets it.
-local function EditingMacro()
+function Apply.IsEditingMacro()
 	if not MacroFrame or not MacroFrame:IsShown() then
 		return false
 	end
@@ -85,7 +85,7 @@ function Apply.Request()
 		waiting = "combat"
 		Events.On("PLAYER_REGEN_ENABLED", OnCombatEnded)
 	else
-		if EditingMacro() then
+		if Apply.IsEditingMacro() then
 			waiting = "macrowindow"
 			WatchMacroWindow()
 		else

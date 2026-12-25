@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
 - New logo: the four totems, circled by spirits.
 - New Whisper Totems button on the Moot Board for the leader and assistants. It appears when a shaman in the group doesn't have the addon, and whispers those shamans their assigned totems. Each of them gets a whisper only when their totems have changed, and at most one a minute.
@@ -8,6 +8,10 @@
 - If the game's color-blind mode is on, warnings are orange and blue instead of red and orange.
 - New option to change the window's size, from 70% to 140%.
 - Fill Gaps is now called Auto Fill.
+- Early controller support. It is still untested, so please report any problems:
+  - The D-pad, A and B should now work in the window, its menus and its panels. In combat, the controller goes back to the game. After combat, type `/moot` or use its macro to continue in the window.
+  - New Create Window Macro option, which makes a macro that opens and closes the window. Put it on your action bar from the game's Macros window.
+  - Saved totem sets are in the board's gear menu, because Undo can't be right-clicked.
 - The columns on the Moot Board are wider and fill the empty space on the right.
 - The example raid now has five groups. One has no shaman, one has all its recommended totems, and the list is long enough to scroll.
 

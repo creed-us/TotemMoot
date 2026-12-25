@@ -71,7 +71,7 @@ end
 
 local function OpenMenu()
 	GameTooltip:Hide()
-	MenuUtil.CreateContextMenu(button, function(_, root)
+	ns.Menus.Open(button, function(root)
 		if ns.isShaman then
 			root:CreateButton(Widgets.PauseLabel(), Widgets.TogglePause)
 		end

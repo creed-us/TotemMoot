@@ -48,6 +48,7 @@ Options.SECTIONS = {
 		"lockPosition",
 		"minimapButton",
 		"minimapTab",
+		"openMacro",
 	},
 }
 
@@ -108,6 +109,12 @@ Options.ACTIONS = {
 		buttonText = L.CHIME_PLAY,
 		open = function()
 			ns.Chime.Play()
+		end,
+	},
+	openMacro = {
+		buttonText = L.OPEN_MACRO_CREATE,
+		open = function()
+			ns.Print(L[ns.MacroWriter.CreateOpenMacro()])
 		end,
 	},
 	trustedList = {
@@ -296,6 +303,10 @@ end
 
 --- Fills the gear menu of a tab with its sections and a link to the options page.
 function Options.FillMenu(root, tab)
+	-- With a mouse, the saved totem sets are opened by right-clicking Undo.
+	if tab == "board" and ns.Gamepad.IsOn() then
+		ns.Undo.AddSubmenu(root)
+	end
 	for _, section in ipairs(Options.SECTIONS) do
 		if section.tab == tab then
 			root:CreateTitle(L["SECTION_" .. section.name])

@@ -9,11 +9,11 @@ local Window = {}
 ns.Window = Window
 
 local L = ns.L
-local Widgets = ns.Widgets
+local Gamepad, Widgets = ns.Gamepad, ns.Widgets
 
 local TAB_INDEX = { board = 1, macros = 2 }
 
-local window
+local window, host
 local tabs -- array of { label, module, panel }
 
 local function Refresh()
@@ -50,6 +50,7 @@ ns.Options.OnChange("windowSize", function(percent)
 	ns.TrustedList.Resize(percent)
 	if window then
 		Widgets.Resize(window, percent)
+		Widgets.ResizePopup()
 		if KeepsPosition() then
 			SavePosition()
 		end
@@ -104,7 +105,10 @@ local function CreateWindow()
 		tabs[2] = { label = L.TAB_MACROS, module = ns.MyMacros }
 	end
 
-	window = CreateFrame("Frame", "TotemMootFrame", UIParent, "PortraitFrameTemplate")
+	host = Gamepad.NewHost(false, function()
+		window:Hide()
+	end)
+	window = CreateFrame("Frame", "TotemMootFrame", host, "PortraitFrameTemplate")
 	window:Hide()
 	local scale = ns.Options.Get("windowSize") / 100
 	window:SetScale(scale)
@@ -150,6 +154,7 @@ local function CreateWindow()
 	end)
 	window:HookScript("OnHide", function()
 		PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
+		Gamepad.Release(host)
 	end)
 
 	ns.Apply.onApplied = Refresh
@@ -172,14 +177,16 @@ function Window.Open(tab)
 		window:SetPoint("CENTER")
 	end
 	window:Show()
+	Gamepad.Focus(host)
 end
 
---- Closes the window if it is open. Otherwise opens it; see Window.Open.
+--- Closes the window if it is open. Otherwise opens it; see Window.Open. If the window has lost the
+-- D-pad because of combat, it gets it back and stays open.
 function Window.Toggle(tab)
-	if window and window:IsShown() then
-		window:Hide()
-	else
+	if not window or not window:IsShown() then
 		Window.Open(tab)
+	elseif not Gamepad.Focus(host) then
+		window:Hide()
 	end
 end
 

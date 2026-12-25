@@ -14,6 +14,7 @@ local _, ns = ...
 local MacroWriter = {}
 ns.MacroWriter = MacroWriter
 
+local OPEN_MACRO = "Totem Moot"
 local QUESTION_MARK_ICON = 134400 -- with this icon, #showtooltip determines the one displayed
 
 --- Macro names, limited to 16 characters. If one is changed, the addon no longer recognizes
@@ -98,6 +99,22 @@ local function Write(kind, text)
 		CreateMacro(MacroWriter.NAMES[kind], QUESTION_MARK_ICON, text, true)
 	end
 	Records()[kind] = { wanted = text, body = MacroWriter.Body(kind) }
+end
+
+--- Creates a macro that opens and closes the window, for all of the player's characters. Returns the key
+-- of the text that describes the result. Unlike the other macros, the addon never changes this one.
+function MacroWriter.CreateOpenMacro()
+	if InCombatLockdown() then
+		return "OPEN_MACRO_COMBAT"
+	elseif GetMacroIndexByName(OPEN_MACRO) ~= 0 then
+		return "OPEN_MACRO_EXISTS"
+	elseif ns.Apply.IsEditingMacro() then
+		return "OPEN_MACRO_EDITING"
+	elseif GetNumMacros() >= Constants.MacroConsts.MAX_ACCOUNT_MACROS then
+		return "OPEN_MACRO_FULL"
+	end
+	CreateMacro(OPEN_MACRO, ns.Spells.Icon("windfury"), "/moot", false)
+	return "OPEN_MACRO_CREATED"
 end
 
 --- Creates or updates one macro, unless its state requires a decision from the player. Only call
