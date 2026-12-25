@@ -21,7 +21,7 @@ Settings.DEFAULT_OPTIONS = {
 	announceChanges = true, -- print a chat message when someone changes this character's totems
 	ignoreQueued = true, -- don't use assignments made in battlegrounds
 	selectNext = false, -- select the next boss when the selected one dies
-	fillRecommended = true, -- Fill Gaps suggests all recommended totems; if off, only the basic ones
+	fillRecommended = true, -- Auto Fill suggests all recommended totems; if off, only the basic ones
 	-- "essentials" or "all" lists missing totems during a ready check; "essentials" is shown as Basic
 	readyCheck = "off",
 	chime = "off", -- when to play a sound about problems: "ready", "broken" or "both"; see UI/Chime.lua
@@ -30,6 +30,7 @@ Settings.DEFAULT_OPTIONS = {
 	chimeChannel = "Master",
 	rememberPosition = false, -- open the window where it was last time
 	lockPosition = false, -- the window can't be dragged
+	windowSize = 100, -- percent
 	minimapButton = false,
 	minimapTab = "last", -- the tab the minimap button opens; see Options.CHOICES
 }
@@ -48,7 +49,8 @@ local ACCOUNT_DEFAULTS = {
 	trusted = { players = {}, guilds = {} }, -- [name in lowercase] = name; see Core/Trust.lua
 	-- encounter: ID of the encounter selected on the Moot Board, or nil
 	minimapAngle = 200, -- degrees, counterclockwise from the right
-	-- windowPosition: { left, top }, saved only if "rememberPosition" or "lockPosition" is on
+	-- windowPosition: { left, top } at a window size of 100%, saved only if "rememberPosition" or
+	-- "lockPosition" is on
 }
 
 -- With these defaults the addon doesn't write any macro or Call: `manage` is empty and
@@ -67,8 +69,23 @@ local CHARACTER_DEFAULTS = {
 	-- group is known to have, for shamans with edits that haven't been sent. See
 	-- Sync/Group.lua. `replaced` holds this character's assignments that were replaced by
 	-- someone they don't follow. `editors` and `guilds` hold what is known about other members;
-	-- see Core/Trust.lua. `saves` holds the saved totem sets; see Sync/History.lua.
-	group = { rows = {}, agreed = {}, replaced = {}, editors = {}, guilds = {}, saves = {}, savedAt = 0 },
+	-- see Core/Trust.lua. `saves` holds the saved totem sets; see Sync/History.lua. `told` and
+	-- `toldAt` hold what shamans without the addon were last whispered; see Sync/Whispers.lua.
+	-- `covers` holds who covers a resistance instead of a shaman, and `agreedCovers` is to `covers` what
+	-- `agreed` is to `rows`; see Sync/Covers.lua.
+	group = {
+		rows = {},
+		agreed = {},
+		replaced = {},
+		editors = {},
+		guilds = {},
+		saves = {},
+		savedAt = 0,
+		told = {},
+		toldAt = 0,
+		covers = {},
+		agreedCovers = {},
+	},
 	call = { page = 0, written = {}, previous = {} }, -- see Output/CallWriter.lua
 }
 

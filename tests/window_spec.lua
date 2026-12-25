@@ -240,6 +240,34 @@ function TestWindow:testTheWindowCanBeLocked()
 	lu.assertNil(saved.windowPosition)
 end
 
+--- The window grows and shrinks around its center. The saved position doesn't depend on the size.
+function TestWindow:testTheWindowSize()
+	self.frame.GetCenter = function()
+		return 400, 300
+	end
+	self.ns.Options.Set("windowSize", 80)
+	lu.assertEquals(self.frame:GetScale(), 0.8)
+	lu.assertEquals({ self.frame:GetPoint() }, { "CENTER", UIParent, "BOTTOMLEFT", 500, 375 })
+	lu.assertNil(TotemMootDB.windowPosition)
+
+	self.ns.Options.Set("rememberPosition", true)
+	DragTo(self.frame, 100, 700)
+	lu.assertEquals(TotemMootDB.windowPosition, { left = 80, top = 560 })
+	local saved = TotemMootDB
+	saved.options.windowSize = 125
+	local _, ns = shaman.Start(function()
+		TotemMootDB = saved
+	end)
+	SlashCmdList.TOTEMMOOT("")
+	lu.assertEquals(TotemMootFrame:GetScale(), 1.25)
+	local _, _, _, left, top = TotemMootFrame:GetPoint()
+	lu.assertEquals({ left, top }, { 64, 448 })
+	ns.TrustedList.Toggle()
+	lu.assertEquals(TotemMootTrustedFrame:GetScale(), 1.25)
+	ns.Options.Set("windowSize", 100)
+	lu.assertEquals(TotemMootTrustedFrame:GetScale(), 1)
+end
+
 function TestWindow:testANewerVersionIsMentionedInTheWindow()
 	lu.assertEquals(self.frame.update.text_, "")
 	self.ns.Version.Saw("1.3.0")

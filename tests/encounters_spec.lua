@@ -479,7 +479,7 @@ local function FillLines(popup)
 	return lines
 end
 
-function TestEncounters:testFillGapsChangesNothingUntilAccepted()
+function TestEncounters:testAutoFillChangesNothingUntilAccepted()
 	local c, ns, strip = Raid()
 	local fill = TotemMootFrame.tabs[1].panel.fill
 	local popup = fill.popup
@@ -521,7 +521,7 @@ function TestEncounters:testFillGapsChangesNothingUntilAccepted()
 	lu.assertNotNil(c)
 end
 
-function TestEncounters:testFillGapsFollowsChangesMadeWhileItIsOpen()
+function TestEncounters:testAutoFillFollowsChangesMadeWhileItIsOpen()
 	local c, ns = Raid()
 	local fill = TotemMootFrame.tabs[1].panel.fill
 	Pick(ns, 3346)
@@ -578,7 +578,7 @@ function TestEncounters:testFillRecommendedCheckbox()
 	lu.assertTrue(popup.accept.enabled)
 end
 
-function TestEncounters:testFillGapsLeavesOutShamansWhoDoNotFollow()
+function TestEncounters:testAutoFillLeavesOutShamansWhoDoNotFollow()
 	local _, ns = Raid()
 	local popup = TotemMootFrame.tabs[1].panel.fill.popup
 	Pick(ns, 3344) -- Ancient of Decay
@@ -773,7 +773,7 @@ function TestEncounters:testBossesKilledThisResetAreMarked()
 	)
 end
 
-function TestEncounters:testFillGapsIsOffWhenEverythingIsCovered()
+function TestEncounters:testAutoFillIsOffWhenEverythingIsCovered()
 	local _, ns = Open({
 		{ first = "Thrainn", surname = "Mysticae", class = "SHAMAN", rank = 2, group = 1 },
 		{ first = "Mira", surname = "Vale", class = "SHAMAN", group = 1 },
@@ -804,7 +804,7 @@ function TestEncounters:testFillGapsIsOffWhenEverythingIsCovered()
 	lu.assertEquals(tip, ns.L.FILL_TIP)
 end
 
---- Without an encounter, the board shows the basic totems and Fill Gaps fills them.
+--- Without an encounter, the board shows the basic totems and Auto Fill fills them.
 function TestEncounters:testBasicTotemsNeedNoEncounter()
 	local c, ns, strip = Raid()
 	local panel = TotemMootFrame.tabs[1].panel

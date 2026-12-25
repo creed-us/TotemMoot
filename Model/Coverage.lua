@@ -8,17 +8,19 @@ ns.Coverage = Coverage
 local Totems = ns.Totems
 
 --- `keys` is a list of alternatives. `roster`, `plan` and `known` are described at
--- Group.Shown().
+-- Group.Shown(). `covers` is optional; see Covers.Find.
 --
--- Returns { state, by, open }:
+-- Returns { state, by, open, cover }:
 --   state  "covered", "partial" (some raid groups lack it) or "missing"
 --   by     array of { shaman, key } for each shaman who has it assigned and can cast it
 --   open   sorted array of the raid groups that lack it. Groups with nobody online are left out
+--   cover  the Paladin or Hunter who covers it, or nil
 --
 -- A raid-wide totem covers every group. Other totems cover only the shaman's own group. Offline
 -- shamans, and shamans who haven't learned the totem, are not counted.
-function Coverage.Check(keys, roster, plan, known)
-	local by, coveredGroups, isRaidWide = {}, {}, false
+function Coverage.Check(keys, roster, plan, known, covers)
+	local cover = covers and covers[keys[1]]
+	local by, coveredGroups, isRaidWide = {}, {}, cover ~= nil
 	for _, shaman in ipairs(roster.shamans) do
 		for _, key in ipairs(keys) do
 			local totem = Totems.byKey[key]
@@ -42,8 +44,8 @@ function Coverage.Check(keys, roster, plan, known)
 		table.sort(open)
 	end
 
-	local state = #by == 0 and "missing" or #open > 0 and "partial" or "covered"
-	return { state = state, by = by, open = open }
+	local state = #by == 0 and not cover and "missing" or #open > 0 and "partial" or "covered"
+	return { state = state, by = by, open = open, cover = cover }
 end
 
 --- Narrows a result from Coverage.Check to one raid group. `state` is "covered" or "missing".

@@ -9,6 +9,7 @@ local Window = {}
 ns.Window = Window
 
 local L = ns.L
+local Widgets = ns.Widgets
 
 local TAB_INDEX = { board = 1, macros = 2 }
 
@@ -24,7 +25,10 @@ local function Refresh()
 end
 
 local function SavePosition()
-	ns.Settings.account.windowPosition = { left = window:GetLeft(), top = window:GetTop() }
+	local left, top, scale = window:GetLeft(), window:GetTop(), window:GetScale()
+	if left and top then
+		ns.Settings.account.windowPosition = { left = left * scale, top = top * scale }
+	end
 end
 
 --- True if the window opens where it was last time. A locked window does too.
@@ -41,6 +45,16 @@ for _, option in ipairs({ "rememberPosition", "lockPosition" }) do
 		end
 	end)
 end
+
+ns.Options.OnChange("windowSize", function(percent)
+	ns.TrustedList.Resize(percent)
+	if window then
+		Widgets.Resize(window, percent)
+		if KeepsPosition() then
+			SavePosition()
+		end
+	end
+end)
 
 local function SelectTab(index)
 	window.current = index
@@ -92,16 +106,18 @@ local function CreateWindow()
 
 	window = CreateFrame("Frame", "TotemMootFrame", UIParent, "PortraitFrameTemplate")
 	window:Hide()
+	local scale = ns.Options.Get("windowSize") / 100
+	window:SetScale(scale)
 	local position = ns.Settings.account.windowPosition
 	if position then
-		window:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", position.left, position.top)
+		window:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", position.left / scale, position.top / scale)
 	else
 		window:SetPoint("CENTER")
 	end
 	window:SetTitle(L.WINDOW_TITLE)
 	window.update = window.TitleContainer:CreateFontString(nil, "OVERLAY", "GameFontGreenSmall")
 	window.update:SetPoint("RIGHT", -4, 0)
-	window:SetPortraitToAsset(ns.Widgets.LOGO)
+	window:SetPortraitToAsset(Widgets.LOGO)
 	window:SetToplevel(true)
 	window:EnableMouse(true)
 	window:SetMovable(true)

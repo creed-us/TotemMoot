@@ -13,11 +13,14 @@ local _, ns = ...
 --   reach     who receives the effect within 30 yards, "group" or "raid". Not set for totems that
 --             only affect enemies or the shaman
 --   excludes  the two buffs overwrite each other, so only the last one placed has an effect
+--   coveredBy  the class whose raid-wide buff gives the same resistance and doesn't stack with the totem,
+--             and the spell ID of the buff's rank 1; see Sync/Covers.lua
 --
 -- `reach` was taken from the game's tooltips and spell data. That Mana Spring and Healing Stream
 -- don't stack with themselves hasn't been measured in Forever. Grace of Air has stacked with
 -- Windfury and Flametongue since the beta update of 2026-10-15; Windfury and Flametongue still
--- overwrite each other.
+-- overwrite each other. The Paladin auras don't stack with the totems in the game. Aspect of the Wild has
+-- the same kind of effect in the spell data, but this hasn't been tested with it.
 
 local Totems = {}
 ns.Totems = Totems
@@ -38,11 +41,25 @@ local LIST = {
 	{ key = "searing", element = "fire", spell = 3599 },
 	{ key = "magma", element = "fire", spell = 8190 },
 	{ key = "flametongue", element = "fire", spell = 8227, shared = true, reach = "raid" },
-	{ key = "frostresist", element = "fire", spell = 8181, shared = true, reach = "raid" },
+	{
+		key = "frostresist",
+		element = "fire",
+		spell = 8181,
+		shared = true,
+		reach = "raid",
+		coveredBy = { class = "PALADIN", spell = 19888 }, -- Frost Resistance Aura
+	},
 
 	{ key = "healingstream", element = "water", spell = 5394, shared = true, reach = "group" },
 	{ key = "manaspring", element = "water", spell = 5675, shared = true, reach = "group" },
-	{ key = "fireresist", element = "water", spell = 8184, shared = true, reach = "raid" },
+	{
+		key = "fireresist",
+		element = "water",
+		spell = 8184,
+		shared = true,
+		reach = "raid",
+		coveredBy = { class = "PALADIN", spell = 19891 }, -- Fire Resistance Aura
+	},
 	{ key = "poisoncleansing", element = "water", spell = 8166, reach = "group" },
 	{ key = "diseasecleansing", element = "water", spell = 8170, reach = "group" },
 
@@ -56,7 +73,14 @@ local LIST = {
 	},
 	{ key = "graceofair", element = "air", spell = 8835, shared = true, reach = "raid" },
 	{ key = "grounding", element = "air", spell = 8177, reach = "group" },
-	{ key = "natureresist", element = "air", spell = 10595, shared = true, reach = "raid" },
+	{
+		key = "natureresist",
+		element = "air",
+		spell = 10595,
+		shared = true,
+		reach = "raid",
+		coveredBy = { class = "HUNTER", spell = 20043 }, -- Aspect of the Wild
+	},
 	{ key = "windwall", element = "air", spell = 15107, shared = true, reach = "group" },
 	{ key = "sentry", element = "air", spell = 6495 },
 }

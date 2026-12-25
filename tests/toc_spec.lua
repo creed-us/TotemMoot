@@ -24,14 +24,15 @@ end
 
 --- The game shows a missing texture as a green square and doesn't raise an error.
 function TestToc:testTheLogoExistsAndSuitsTheGame()
-	local path = ReadAll(TOC):match("## IconTexture: ([^\r\n]+)")
 	local ns = client.New():Load("TotemMoot", client.TocFiles(TOC))
-	lu.assertEquals(path, ns.Widgets.LOGO)
-	local data = ReadAll((path:gsub("^Interface\\AddOns\\TotemMoot\\", ""):gsub("\\", "/")))
-	local width, height = data:byte(13) + data:byte(14) * 256, data:byte(15) + data:byte(16) * 256
-	lu.assertEquals({ data:byte(3), data:byte(17) }, { 2, 32 }, "uncompressed, 32-bit")
-	lu.assertEquals({ width, height }, { 128, 128 })
-	lu.assertEquals(#data, 18 + width * height * 4)
+	lu.assertEquals(ReadAll(TOC):match("## IconTexture: ([^\r\n]+)"), ns.Widgets.LOGO_SMALL)
+	for path, size in pairs({ [ns.Widgets.LOGO] = 128, [ns.Widgets.LOGO_SMALL] = 64 }) do
+		local data = ReadAll((path:gsub("^Interface\\AddOns\\TotemMoot\\", ""):gsub("\\", "/")))
+		local width, height = data:byte(13) + data:byte(14) * 256, data:byte(15) + data:byte(16) * 256
+		lu.assertEquals({ data:byte(3), data:byte(17) }, { 2, 32 }, "uncompressed, 32-bit")
+		lu.assertEquals({ width, height }, { size, size })
+		lu.assertEquals(#data, 18 + width * height * 4)
+	end
 end
 
 function TestToc:testTargetsForeverOnly()

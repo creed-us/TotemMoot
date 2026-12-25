@@ -260,4 +260,16 @@ function M:View(first, isIncluded)
 	return table.concat(lines, "\n")
 end
 
+--- Returns the marks from Sync/Covers.lua as one client has them, as text.
+function M:Covers(first)
+	local lines = {}
+	for id, marks in pairs(self.players[first].ns.Group.Live().covers.rows) do
+		for key, cell in pairs(marks) do
+			lines[#lines + 1] = table.concat({ id, key, cell.totem, cell.by, cell.at }, " ")
+		end
+	end
+	table.sort(lines)
+	return table.concat(lines, "\n")
+end
+
 return M

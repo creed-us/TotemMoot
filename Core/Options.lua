@@ -40,7 +40,15 @@ Options.SECTIONS = {
 		"chimeChannel",
 		"chimeTest",
 	},
-	{ name = "window", tab = "board", "rememberPosition", "lockPosition", "minimapButton", "minimapTab" },
+	{
+		name = "window",
+		tab = "board",
+		"windowSize",
+		"rememberPosition",
+		"lockPosition",
+		"minimapButton",
+		"minimapTab",
+	},
 }
 
 --- Options that aren't in a gear menu, because the tab itself has a control for them.
@@ -81,9 +89,10 @@ Options.CHECKLISTS = {
 	followInGroup = { "leader", "guild", "friends", "trusted" }, -- only raids have assistants
 }
 
---- [option] = the range of a slider, in percent.
+--- [option] = the range of a slider, in percent. Sliders are only on the options page.
 Options.SLIDERS = {
 	chimeVolume = { min = 5, max = 100, step = 5 },
+	windowSize = { min = 70, max = 140, step = 5 },
 }
 
 --- Entries that do something and have no value: { buttonText, open() }. The text is for the
@@ -291,7 +300,7 @@ function Options.FillMenu(root, tab)
 		if section.tab == tab then
 			root:CreateTitle(L["SECTION_" .. section.name])
 			for _, option in ipairs(section) do
-				if not ON_TAB[option] then
+				if not ON_TAB[option] and not Options.SLIDERS[option] then
 					AddToMenu(root, option)
 				end
 			end

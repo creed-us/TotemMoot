@@ -37,6 +37,8 @@ function M.Start(before)
 		highest[first] = spell[3]
 	end
 	names[66842], names[66843] = "Call of the Elements", "Call of the Ancestors"
+	names[19888], names[19891] = "Frost Resistance Aura", "Fire Resistance Aura"
+	names[20043] = "Aspect of the Wild"
 
 	local function Write()
 		assert(not c.inCombat, "wrote during combat")

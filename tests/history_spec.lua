@@ -172,14 +172,14 @@ function TestHistory:testRedoLeavesWhatSomeoneElseChanged()
 	lu.assertEquals(self:Choices(ME), "natureresist,,,")
 end
 
-function TestHistory:testFillGapsIsUndoneInOneStep()
+function TestHistory:testAutoFillIsUndoneInOneStep()
 	self:Open()
 	local fill = self.panel.fill
 	self.ns.Group.Edit(MIRA, "earth", "tremor")
 	fill.scripts.OnClick(fill)
 	fill.popup.accept.scripts.OnClick(fill.popup.accept)
 	lu.assertNotEquals(self:Choices(ME), "none,none,none,none")
-	lu.assertEquals(self:Tip()[2], "Undoes your last change: Fill Gaps.")
+	lu.assertEquals(self:Tip()[2], "Undoes your last change: Auto Fill.")
 	self:Click()
 	lu.assertEquals(self:Choices(ME), "none,none,none,none")
 	lu.assertEquals(self:Choices(MIRA), "none,tremor,none,none")

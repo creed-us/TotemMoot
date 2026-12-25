@@ -29,6 +29,7 @@ local function Add(roster, unit, rank, group)
 		return
 	end
 	local _, class = UnitClass(unit)
+	local isClassKnown = not issecretvalue(class)
 	local role = UnitGroupRolesAssigned(unit)
 	local member = {
 		name = name,
@@ -37,7 +38,8 @@ local function Add(roster, unit, rank, group)
 		group = group,
 		role = not issecretvalue(role) and role ~= "NONE" and role or nil,
 		online = UnitIsConnected(unit) and true or false,
-		isShaman = not issecretvalue(class) and class == "SHAMAN",
+		class = isClassKnown and class or nil,
+		isShaman = isClassKnown and class == "SHAMAN",
 	}
 	roster.members[name] = member
 	if member.isShaman then
@@ -46,8 +48,8 @@ local function Add(roster, unit, rank, group)
 end
 
 --- Reads the current group. Returns a table with:
---   members   [name] = { name, unit, rank, group, role, online, isShaman }. `role` is "TANK",
---             "HEALER", "DAMAGER" or nil
+--   members   [name] = { name, unit, rank, group, role, online, class, isShaman }. `role` is "TANK",
+--             "HEALER", "DAMAGER" or nil. `class` is a class token such as "PALADIN"
 --   shamans   array of the members who are shamans, sorted by group and then name
 --   me, inGroup, inRaid
 --   isQueued  true in a battleground or any other group formed through a queue

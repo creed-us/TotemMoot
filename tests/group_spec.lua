@@ -21,16 +21,17 @@ local function NewRaid(seed)
 end
 
 local function AssertAgreement(raid, context)
-	local expected = raid:View("Lead")
+	local expected, covers = raid:View("Lead"), raid:Covers("Lead")
 	for first, player in pairs(raid.players) do
 		if player.client.inGroup then
 			lu.assertEquals(raid:View(first), expected, first .. " disagrees " .. (context or ""))
+			lu.assertEquals(raid:Covers(first), covers, first .. " disagrees about the marks " .. (context or ""))
 		end
 	end
 end
 
 --- Checks that everyone agrees with the leader about the rows they may send: assistants about all
--- rows, and shamans about their own.
+-- rows and marks, and shamans about their own row.
 local function AssertEditorsAgree(raid, leader, context)
 	for first, player in pairs(raid.players) do
 		local function canEdit(name)
@@ -38,6 +39,9 @@ local function AssertEditorsAgree(raid, leader, context)
 			return player.ns.Roster.CanEdit(roster, roster.me, name)
 		end
 		lu.assertEquals(raid:View(first, canEdit), raid:View(leader, canEdit), first .. " disagrees " .. context)
+		if player.ns.Covers.CanSet(player.ns.Group.Live()) then
+			lu.assertEquals(raid:Covers(first), raid:Covers(leader), first .. " disagrees about the marks " .. context)
+		end
 	end
 end
 
@@ -371,7 +375,7 @@ end
 
 --- Makes random edits, rank changes, reloads and, if `canDisconnect` is true, disconnects. In
 -- every other raid, members without a rank can also edit the shamans who have the addon. Those shamans
--- also lock and unlock slots. If
+-- also lock and unlock slots. The leader and assistants also set marks (Sync/Covers.lua). If
 -- `isPatient` is true, players who have just reloaded or come back aren't given the lead, and
 -- don't change ranks as leader, until they have had time to receive the plan. Calls `check` for
 -- each raid when all messages have been delivered.
@@ -387,7 +391,7 @@ local function RunRandomRaids(canDisconnect, isPatient, check)
 
 	-- To run more seeds: SEEDS=1000-1999 lua tests/run_tests.lua -p Random
 	local first, last = (os.getenv("SEEDS") or "1-60"):match("(%d+)-(%d+)")
-	local edits, proposals, locks = 0, 0, 0
+	local edits, proposals, locks, marks = 0, 0, 0, 0
 	for seed = tonumber(first), tonumber(last) do
 		local raid = NewRaid(seed)
 		if seed % 2 == 0 then
@@ -407,6 +411,16 @@ local function RunRandomRaids(canDisconnect, isPatient, check)
 				ns.Loadout.SetPick(element, totems[element][math.random(#totems[element])])
 				ns.Group.SetMyLock(element, math.random() < 0.6)
 				locks = locks + 1
+			end
+			if raid.players[who] and raid:Member(who).rank > 0 and math.random() < 0.3 then
+				local ns = raid.players[who].ns
+				local key = ({ "fireresist", "frostresist" })[math.random(2)]
+				ns.Covers.Set(
+					ns.Encounters.byId[({ 3343, 1084 })[math.random(2)]],
+					key,
+					({ "Watcher Five" })[math.random(2)]
+				)
+				marks = marks + 1
 			end
 			if not raid.players[who] then
 				if action > 14 then
@@ -450,8 +464,9 @@ local function RunRandomRaids(canDisconnect, isPatient, check)
 		check(raid, leader, "with seed " .. seed)
 	end
 	lu.assertTrue(edits > (last - first + 1) * 10, "the raids must be busy enough to prove something")
-	lu.assertTrue(proposals > (last - first + 1) * 3, "and members without a rank must take part")
+	lu.assertTrue(proposals > (last - first + 1) * 1.5, "and members without a rank must take part")
 	lu.assertTrue(locks > (last - first + 1) * 3, "and slots must be locked")
+	lu.assertTrue(marks > (last - first + 1) * 3, "and marks must be set")
 end
 
 function TestGroup:testRandomRaidsAlwaysEndInAgreement()

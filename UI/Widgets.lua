@@ -5,14 +5,12 @@ local _, ns = ...
 local Widgets = {}
 ns.Widgets = Widgets
 
---- The addon's logo, also referenced in the TOC.
+--- The logo for the window's round portrait. It is drawn smaller and slightly above the center,
+-- because the portrait's mask cuts off the edges and more of the bottom than the top.
 Widgets.LOGO = "Interface\\AddOns\\TotemMoot\\Media\\Logo.tga"
+--- The logo for small icons, also referenced in the TOC. The game would skip pixels of a larger file.
+Widgets.LOGO_SMALL = "Interface\\AddOns\\TotemMoot\\Media\\Icon.tga"
 Widgets.EMPTY_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
-
---- Colors for problems on the board, by severity: "high" is red and "medium" is orange. A problem of
--- low severity has no background color.
-Widgets.PROBLEM_COLOR = { high = { 0.9, 0.15, 0.1, 0.35 }, medium = { 1, 0.6, 0.1, 0.3 } }
-Widgets.PROBLEM_TEXT_COLOR = { high = { 1, 0.3, 0.3 }, medium = { 1, 0.6, 0.2 }, low = { 1, 0.82, 0 } }
 
 --- Adds a tooltip to a frame. `build` is called each time the tooltip opens and adds lines to
 -- GameTooltip.
@@ -49,6 +47,17 @@ function Widgets.NewButton(parent, width, text, onClick)
 	button:SetText(text)
 	button:SetScript("OnClick", onClick)
 	return button
+end
+
+--- Changes a window's size to `percent` of the normal size, around its center.
+function Widgets.Resize(window, percent)
+	local old, new = window:GetScale(), percent / 100
+	local x, y = window:GetCenter()
+	window:SetScale(new)
+	if x and y then
+		window:ClearAllPoints()
+		window:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x * old / new, y * old / new)
+	end
 end
 
 local openPopup

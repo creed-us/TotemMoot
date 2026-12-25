@@ -269,7 +269,7 @@ function TestOptions:testAChecklistIsSaved()
 	lu.assertNotIs(ns.Options.Get("followInGroup"), ns.Settings.DEFAULT_CHARACTER_OPTIONS.followInGroup)
 end
 
---- The checkbox in the Fill Gaps panel keeps the player's last choice after a /reload.
+--- The checkbox in the Auto Fill panel keeps the player's last choice after a /reload.
 function TestOptions:testFillRecommendedIsSaved()
 	for _, choice in ipairs({ false, true }) do
 		local _, ns = Start({ schema = 2, options = { fillRecommended = not choice } })

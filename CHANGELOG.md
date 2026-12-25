@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- New logo: the four totems, circled by spirits.
+- New Whisper Totems button on the Moot Board for the leader and assistants. It appears when a shaman in the group doesn't have the addon, and whispers those shamans their assigned totems. Each of them gets a whisper only when their totems have changed, and at most one a minute.
+- The leader and assistants can mark a Paladin or Hunter as covering a resistance on a boss. Click Fire, Frost or Nature Resistance above the Moot Board and choose the player. The totem then no longer counts as missing, Auto Fill leaves it out, and assigning it as well gives a red warning. The mark is shared, and counts only while the player is in the group and online.
+- If the game's color-blind mode is on, warnings are orange and blue instead of red and orange.
+- New option to change the window's size, from 70% to 140%.
+- Fill Gaps is now called Auto Fill.
+- The columns on the Moot Board are wider and fill the empty space on the right.
+- The example raid now has five groups. One has no shaman, one has all its recommended totems, and the list is long enough to scroll.
+
 ## 1.0.0-rc4
 
 - Reviewed the recommended totems for every boss against boss guides, combat logs and the game's data:

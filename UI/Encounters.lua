@@ -4,6 +4,9 @@ local _, ns = ...
 -- which of its recommended totems are assigned. Clicking a totem assigns it. Without an encounter,
 -- the bar shows the basic totems.
 --
+-- For a resistance totem, the leader and assistants can also mark a Paladin or Hunter as covering it; see
+-- Sync/Covers.lua.
+--
 -- On some encounters an information icon follows the recommended totems. Its tooltip explains the
 -- totems that only help if they are dropped at the right time.
 --
@@ -20,7 +23,7 @@ local EncounterStrip = {}
 ns.EncounterStrip = EncounterStrip
 
 local L = ns.L
-local Coverage, Encounters, Group = ns.Coverage, ns.Encounters, ns.Group
+local Coverage, Covers, Encounters, Group = ns.Coverage, ns.Covers, ns.Encounters, ns.Group
 local Roster, Totems, Widgets = ns.Roster, ns.Totems, ns.Widgets
 
 local PICKER_WIDTH, STRIP_HEIGHT = 216, 26
@@ -37,7 +40,6 @@ local STATE_ICON = {
 	missing = "Interface\\RaidFrame\\ReadyCheck-NotReady",
 }
 local NEUTRAL_COLOR = { 1, 1, 1, 0.08 }
-local ASSIGNED_COLOR, UNASSIGNED_COLOR = { 0.3, 0.9, 0.3 }, { 1, 0.15, 0.1 }
 local FLASH_TIME = 1.2 -- seconds
 local GOOD = { 0.4, 0.9, 0.4 } -- tooltip text color
 local AVOID_ICON = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
@@ -105,7 +107,20 @@ local function IsOffered(chip, shaman, key)
 		and (not chip.advice.avoid or Group.Shown().plan:Totem(shaman.name, element) == key)
 end
 
+--- Returns the Paladins or Hunters the player can mark as covering the chip's totem. There are none if the
+-- player may not do this.
+local function CoverCandidates(chip)
+	local group = Group.Shown()
+	if chip.advice.avoid or not Selected() or not Covers.CanSet(group) then
+		return {}
+	end
+	return Covers.Candidates(group, chip.advice.keys[1])
+end
+
 local function CanClick(chip)
+	if #CoverCandidates(chip) > 0 then
+		return true
+	end
 	for _, shaman in ipairs(Group.Shown().roster.shamans) do
 		for _, key in ipairs(chip.advice.keys) do
 			if IsOffered(chip, shaman, key) then
@@ -162,15 +177,6 @@ local function AddShamans(root, chip, key)
 	end
 end
 
-local function OpenAssignMenu(chip)
-	MenuUtil.CreateContextMenu(chip, function(_, root)
-		for _, key in ipairs(chip.advice.keys) do
-			root:CreateTitle((chip.advice.avoid and L.ASSIGN_REMOVE or L.ASSIGN_TITLE):format(Widgets.TotemName(key)))
-			AddShamans(root, chip, key)
-		end
-	end)
-end
-
 --- Returns the names of spells as text, such as "Bloom, Wither".
 local function SpellNames(ids)
 	local names = {}
@@ -178,6 +184,50 @@ local function SpellNames(ids)
 		names[index] = C_Spell.GetSpellName(id) or "?"
 	end
 	return table.concat(names, ", ")
+end
+
+--- Returns the name of the buff that covers a totem, such as "Fire Resistance Aura".
+local function CoverName(key)
+	return SpellNames({ Totems.byKey[key].coveredBy.spell })
+end
+
+--- Adds one menu entry for each Paladin or Hunter who can cover the totem.
+local function AddCovers(root, chip)
+	local candidates, encounter = CoverCandidates(chip), Selected()
+	if #candidates == 0 or not encounter then
+		return
+	end
+	local key = chip.advice.keys[1]
+	root:CreateDivider()
+	root:CreateTitle(L.COVER_TITLE:format(CoverName(key)))
+	for _, member in ipairs(candidates) do
+		local label = ShortName(member.name)
+		if Group.Shown().roster.inRaid then
+			label = L.ASSIGN_IN_GROUP:format(label, member.group)
+		end
+		for other, holder in pairs(Covers.Find(Group.Shown(), encounter)) do
+			if holder.name == member.name and other ~= key then
+				label = L.ASSIGN_REPLACES:format(label, CoverName(other))
+			end
+		end
+		local function IsMarked()
+			local cover = Covers.Find(Group.Shown(), encounter)[key]
+			return cover ~= nil and cover.name == member.name
+		end
+		root:CreateCheckbox(label, IsMarked, function()
+			Covers.Set(encounter, key, not IsMarked() and member.name or nil)
+		end)
+	end
+end
+
+local function OpenAssignMenu(chip)
+	MenuUtil.CreateContextMenu(chip, function(_, root)
+		for _, key in ipairs(chip.advice.keys) do
+			root:CreateTitle((chip.advice.avoid and L.ASSIGN_REMOVE or L.ASSIGN_TITLE):format(Widgets.TotemName(key)))
+			AddShamans(root, chip, key)
+		end
+		AddCovers(root, chip)
+	end)
 end
 
 --- Returns the reason for a recommendation, such as "Removes Bloom".
@@ -191,24 +241,25 @@ local function Reason(advice)
 	return text:format(SpellNames(advice.spells))
 end
 
---- Returns the background color of a chip. Only problems have a color. A missing basic totem is red. A
--- missing counter is orange, also if only some raid groups lack it, and so is an assigned totem that
--- should be avoided. A missing Mana Spring has no color, because it is neither a basic totem nor a
--- counter.
+--- Returns the background color of a chip. Only problems have a color. A missing basic totem has high
+-- severity. A missing counter has medium severity, also if only some raid groups lack it, and so does
+-- an assigned totem that should be avoided. A missing Mana Spring has no color, because it is neither
+-- a basic totem nor a counter.
 local function ChipColor(advice, state)
+	local colors = ns.Colors.Get().problem
 	if advice.avoid then
-		return state == "missing" and NEUTRAL_COLOR or Widgets.PROBLEM_COLOR.medium
+		return state == "missing" and NEUTRAL_COLOR or colors.medium
 	elseif state == "covered" then
 		return NEUTRAL_COLOR
 	elseif advice.isEssential then
-		return Widgets.PROBLEM_COLOR.high
+		return colors.high
 	end
-	return advice.spells and Widgets.PROBLEM_COLOR.medium or NEUTRAL_COLOR
+	return advice.spells and colors.medium or NEUTRAL_COLOR
 end
 
 local function BuildChipTooltip(chip)
 	local advice, coverage = chip.advice, chip.coverage
-	local bad = Widgets.PROBLEM_TEXT_COLOR[advice.isEssential and "high" or "medium"]
+	local bad = ns.Colors.Get().text[advice.isEssential and "high" or "medium"]
 	local names = {}
 	for index, key in ipairs(advice.keys) do
 		names[index] = Widgets.TotemName(key)
@@ -222,6 +273,10 @@ local function BuildChipTooltip(chip)
 		GameTooltip:AddLine(text, unpack(advice.avoid and GOOD or bad))
 	end
 	local red, green, blue = unpack(advice.avoid and bad or GOOD)
+	if coverage.cover then
+		local name, buff = ShortName(coverage.cover.name), CoverName(advice.keys[1])
+		GameTooltip:AddDoubleLine(name, buff, red, green, blue, 0.8, 0.8, 0.8)
+	end
 	for _, entry in ipairs(coverage.by) do
 		GameTooltip:AddDoubleLine(
 			ShortName(entry.shaman.name),
@@ -287,9 +342,9 @@ local function NewChip(parent)
 	return chip
 end
 
---- Makes a chip flash if the number of shamans assigned its totem has changed since the last update:
--- green if it went up, unless the totem was already covered, and red if it went down, unless the
--- totem is still covered.
+--- Makes a chip flash if the number of players who provide its effect has changed since the last update:
+-- in one color if it went up, unless the totem was already covered, and in another if it went down,
+-- unless the totem is still covered.
 local function FlashIfChanged(chip)
 	local encounter, coverage = Selected(), chip.coverage
 	local shows = ("%s;%s;%s;%s"):format(
@@ -298,10 +353,11 @@ local function FlashIfChanged(chip)
 		tostring(Group.IsPreview()),
 		chip.advice.keys[1]
 	)
-	local count, isCovered = #coverage.by, coverage.state == "covered"
+	local count, isCovered = #coverage.by + (coverage.cover and 1 or 0), coverage.state == "covered"
 	if chip.shows == shows and not chip.advice.avoid then
-		local color = count > chip.count and not chip.wasCovered and ASSIGNED_COLOR
-			or count < chip.count and not isCovered and UNASSIGNED_COLOR
+		local colors = ns.Colors.Get()
+		local color = count > chip.count and not chip.wasCovered and colors.assigned
+			or count < chip.count and not isCovered and colors.unassigned
 		if color then
 			chip.glow:SetColorTexture(unpack(color))
 			chip.flash:Stop()
@@ -316,7 +372,8 @@ end
 local function RefreshChip(chip, advice, group, hasLabel)
 	local shown = Group.Shown()
 	chip.advice, chip.group = advice, group
-	chip.coverage = Coverage.Check(advice.keys, shown.roster, shown.plan, shown.known)
+	local covers = not advice.avoid and Covers.Find(shown, Selected()) or nil
+	chip.coverage = Coverage.Check(advice.keys, shown.roster, shown.plan, shown.known, covers)
 	if group then
 		chip.coverage = Coverage.InGroup(chip.coverage, group)
 	end
@@ -325,7 +382,11 @@ local function RefreshChip(chip, advice, group, hasLabel)
 	local assigned = chip.coverage.by[1]
 	local key = assigned and assigned.key or advice.keys[1]
 
-	chip.icon:SetTexture(ns.Spells.Icon(key) or Widgets.EMPTY_ICON)
+	local icon = ns.Spells.Icon(key)
+	if chip.coverage.cover and not assigned then
+		icon = C_Spell.GetSpellTexture(Totems.byKey[key].coveredBy.spell)
+	end
+	chip.icon:SetTexture(icon or Widgets.EMPTY_ICON)
 	chip.icon:SetDesaturated(state == "missing")
 	chip.label:SetText(hasLabel and Widgets.TotemName(key) or "")
 	chip.mark:SetTexture(advice.avoid and AVOID_ICON or STATE_ICON[state])

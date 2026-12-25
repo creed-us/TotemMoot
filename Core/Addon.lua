@@ -96,6 +96,7 @@ ns.Group.Start()
 
 local function OnLogin()
 	ns.Events.Off("PLAYER_LOGIN", OnLogin)
+	ns.Colors.Start()
 	ns.MinimapButton.Start()
 	ns.EncounterStrip.Start()
 	ns.History.Start()

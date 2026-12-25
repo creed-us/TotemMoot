@@ -1,7 +1,7 @@
 local _, ns = ...
 
 --- An optional sound for problems with the assignments. It is off by default, and is for the same
--- problems that turn the minimap icon red.
+-- problems that change the color of the minimap icon.
 --
 -- It can play when a ready check starts, and when assignments that were in order no longer are,
 -- for example because a shaman has left. For the second case:

@@ -172,6 +172,7 @@ local function CreateWindow()
 	window:SetFrameStrata("DIALOG") -- above the Moot Board and the game's options
 	window:SetToplevel(true)
 	window:SetSize(WIDTH, HEIGHT)
+	window:SetScale(ns.Options.Get("windowSize") / 100)
 	window:SetPoint("CENTER")
 	window:SetTitle(L.OPTION_trustedList)
 	window:EnableMouse(true)
@@ -230,6 +231,13 @@ local function CreateWindow()
 	window:SetScript("OnHide", function(self)
 		self.message:SetText("")
 	end)
+end
+
+--- Changes the size of the window, in percent of the normal size.
+function TrustedList.Resize(percent)
+	if window then
+		Widgets.Resize(window, percent)
+	end
 end
 
 --- Opens the window, or closes it if it is open.

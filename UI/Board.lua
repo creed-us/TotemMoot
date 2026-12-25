@@ -14,9 +14,10 @@ local Spells, Totems, Transport, Widgets = ns.Spells, ns.Totems, ns.Transport, n
 local STRIP_TOP, LIST_TOP, LIST_BOTTOM = -60, -108, 74
 local ROW_HEIGHT, GROUP_HEIGHT = 30, 28
 local GROUP_GAP = 12 -- space between raid groups; the divider is drawn in the middle
-local NAME_WIDTH, CELL_WIDTH, CELL_HEIGHT = 136, 123, 26
+local NAME_WIDTH, CELL_WIDTH, CELL_HEIGHT = 136, 131, 26 -- the columns fill the width up to the scroll bar
 local ROLE_WIDTH = 24 -- space to the left of each name for the role icon
 local LIST_WIDTH = NAME_WIDTH + 4 * CELL_WIDTH
+local SCROLL_BAR_SPACE = 18 -- the bar is 8 wide, with a gap of 6 to the list
 
 local WARNING_ICON = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew"
 local LOCK_ATLAS, LOCK_HEIGHT = "QuestSharing-Padlock", 14
@@ -101,7 +102,7 @@ local function BuildTooltip(cell)
 		if problem.kind == "avoid" then
 			subject = EncounterStrip.Selected().name
 		end
-		local red, green, blue = unpack(Widgets.PROBLEM_TEXT_COLOR[problem.severity])
+		local red, green, blue = unpack(ns.Colors.Get().text[problem.severity])
 		GameTooltip:AddLine(
 			L["PROBLEM_" .. problem.kind]:format(subject, problem.totem and Widgets.TotemName(problem.totem)),
 			red,
@@ -194,7 +195,7 @@ local function RefreshCell(cell, name, problem)
 	local isIgnored = not isLocked and Group.IgnoresAssignments(name, assigned and assigned.by)
 
 	cell.background:SetColorTexture(
-		unpack(problem and Widgets.PROBLEM_COLOR[problem.severity] or editable and EDITABLE_COLOR or LOCKED_COLOR)
+		unpack(problem and ns.Colors.Get().problem[problem.severity] or editable and EDITABLE_COLOR or LOCKED_COLOR)
 	)
 	cell.highlight:SetShown(editable) -- only slots the player can change light up under the mouse
 	cell.icon:SetShown(key ~= nil)
@@ -424,12 +425,19 @@ local function Refresh()
 	local group = Group.Shown()
 	local roster = group.roster
 	local encounter = EncounterStrip.Selected()
-	local found, count = Conflicts.Find(roster.shamans, group.plan, group.known, encounter and encounter.avoid)
+	local found, count = Conflicts.Find(
+		roster.shamans,
+		group.plan,
+		group.known,
+		encounter and encounter.avoid,
+		ns.Covers.Find(group, encounter)
+	)
 	RefreshList(roster, found)
 	panel.encounter:Refresh()
-	ns.FillGaps.Refresh()
+	ns.AutoFill.Refresh()
 	ns.BulkEdit.Refresh()
 	ns.Undo.Refresh()
+	ns.WhisperButton.Refresh()
 
 	local isEmpty = #roster.shamans == 0
 	panel.empty:SetText(isEmpty and (roster.inGroup and L.BOARD_NO_SHAMANS or L.BOARD_SOLO) or "")
@@ -463,6 +471,8 @@ function Board.Create(window)
 	panel.preview:SetSize(110, 22)
 	panel.preview:SetPoint("TOPRIGHT", -38, -30)
 	panel.preview:SetScript("OnClick", Board.TogglePreview)
+	panel.whisper = ns.WhisperButton.Create(panel) -- never shown at the same time as the button above
+	panel.whisper:SetPoint("TOPRIGHT", -38, -30)
 
 	panel.options = Widgets.NewGearButton(panel, "board")
 
@@ -484,7 +494,7 @@ function Board.Create(window)
 
 	local scroll = CreateFrame("ScrollFrame", nil, inset, "ScrollFrameTemplate")
 	scroll:SetPoint("TOPLEFT", 6, -5)
-	scroll:SetPoint("BOTTOMRIGHT", -24, 5)
+	scroll:SetPoint("BOTTOMRIGHT", -SCROLL_BAR_SPACE, 5)
 	scroll.ScrollBar:SetHideIfUnscrollable(true)
 	panel.list = CreateFrame("Frame", nil, scroll)
 	panel.list:SetSize(LIST_WIDTH, 1)
@@ -497,7 +507,7 @@ function Board.Create(window)
 
 	panel.status = Widgets.NewText(panel, "GameFontNormalSmall", 14, -(Board.HEIGHT - 40), "")
 	panel.latest = Widgets.NewText(panel, "GameFontHighlightSmall", 14, -(Board.HEIGHT - 24), "")
-	panel.fill = ns.FillGaps.Create(panel)
+	panel.fill = ns.AutoFill.Create(panel)
 	panel.bulk = ns.BulkEdit.Create(panel)
 	local previous
 	for _, button in ipairs({ panel.fill, panel.bulk.fillOwn, panel.bulk.clearOwn, panel.bulk.unsetAll }) do

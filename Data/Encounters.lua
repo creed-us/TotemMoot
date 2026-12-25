@@ -9,7 +9,7 @@ local _, ns = ...
 --
 -- `situational` lists totems with a cooldown that help if they are dropped at the right time. They
 -- can't be kept up, so they are only explained to the player. They don't count as missing, and
--- Fill Gaps doesn't assign them. Each entry has a `key` and one of these:
+-- Auto Fill doesn't assign them. Each entry has a `key` and one of these:
 --   spells  the boss's spells that the totem absorbs
 --   slows   who the totem slows, as English text
 --

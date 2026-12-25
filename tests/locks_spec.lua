@@ -208,7 +208,7 @@ function TestLocks:testALockedSlotKeepsTheColorOfAWarning()
 	ns.Group.Edit(ME, "earth", "strength")
 	for _, cell in ipairs({ locked, open }) do
 		lu.assertEquals(cell.problem.severity, "high")
-		lu.assertEquals(cell.background.color, ns.Widgets.PROBLEM_COLOR.high)
+		lu.assertEquals(cell.background.color, ns.Colors.Get().problem.high)
 		lu.assertEquals(cell.lock.shown, cell == locked)
 		lu.assertEquals(cell.warning.shown, cell == open)
 	end
@@ -284,7 +284,7 @@ function TestLocks:testTheBoardButtonsLeaveLockedSlotsAlone()
 	lu.assertFalse(board.bulk.unsetAll.enabled)
 end
 
-function TestLocks:testFillGapsLeavesLockedSlotsAlone()
+function TestLocks:testAutoFillLeavesLockedSlotsAlone()
 	local c, ns, board = Open()
 	Lock(c, ns, MIRA, { water = "healingstream", air = "graceofair", earth = "stoneskin" })
 	ns.Settings.account.encounter = WILD_KING

@@ -1,4 +1,4 @@
---- Tests the suggestions made by Fill Gaps.
+--- Tests the suggestions made by Auto Fill.
 
 local lu = require("luaunit")
 local shaman = require("shaman")
@@ -95,7 +95,7 @@ function TestSuggest:testFlametongueIsUsedWhenNobodyCanPlaceWindfury()
 	lu.assertNotStrContains((Fill(self, AMETHRAX, { { 1, air = "windfury" } })), "flametongue", "never both")
 end
 
---- One shaman with all four slots empty, and the same shaman with the totems Fill Gaps used to suggest.
+--- One shaman with all four slots empty, and the same shaman with the totems Auto Fill used to suggest.
 function TestSuggest:testBasicTotemsComeBeforeCounters()
 	local changes, unmet = Fill(self, WILD_KING, { { 1 } })
 	lu.assertEquals(changes, "A ->poisoncleansing, A ->strength, A ->windfury")
@@ -294,7 +294,7 @@ function TestSuggest:testAGroupWithNobodyOnlineNeedsNothing()
 	lu.assertNotStrContains(unmet, "tremor")
 end
 
---- For any raid, the suggestions must be valid and complete: applying them and running Fill Gaps
+--- For any raid, the suggestions must be valid and complete: applying them and running Auto Fill
 -- again must suggest nothing more.
 function TestSuggest:testRandomRaids()
 	local ns = self.ns

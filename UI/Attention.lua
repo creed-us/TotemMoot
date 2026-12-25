@@ -39,7 +39,8 @@ function Attention.Missing(group, essentialsOnly)
 		return lines
 	end
 	local encounter = CurrentEncounter(group)
-	local missing = ns.Suggest.Missing(encounter, group.roster, group.plan, group.known, essentialsOnly)
+	local covers = ns.Covers.Find(group, encounter)
+	local missing = ns.Suggest.Missing(encounter, group.roster, group.plan, group.known, essentialsOnly, covers)
 	if #missing > 0 then
 		lines[1] = essentialsOnly and L.MISSING_ESSENTIALS
 			or encounter and L.MISSING_FOR:format(encounter.name)
@@ -57,7 +58,13 @@ end
 -- counted.
 function Attention.Warnings(group, isIncluded)
 	local encounter = CurrentEncounter(group)
-	local found = ns.Conflicts.Find(group.roster.shamans, group.plan, group.known, encounter and encounter.avoid)
+	local found = ns.Conflicts.Find(
+		group.roster.shamans,
+		group.plan,
+		group.known,
+		encounter and encounter.avoid,
+		ns.Covers.Find(group, encounter)
+	)
 	local count, isImportant = 0, false
 	for name, slots in pairs(found) do
 		if not isIncluded or isIncluded(name) then

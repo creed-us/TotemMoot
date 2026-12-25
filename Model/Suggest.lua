@@ -1,6 +1,6 @@
 local _, ns = ...
 
---- Works out the changes offered by Fill Gaps. This file makes no game calls.
+--- Works out the changes offered by Auto Fill. This file makes no game calls.
 --
 -- The encounter's recommendations are turned into a list of needs. A raid-wide totem is one
 -- need; a group-only totem is one need per raid group. A shaman can meet one need per element,
@@ -17,7 +17,7 @@ local _, ns = ...
 -- Shamans are considered for a need in this order:
 --   1. already has the totem
 --   2. the slot is empty, or its totem is unlearned or one to avoid
---   3. has a second copy of a buff that another shaman covers
+--   3. has a buff that someone else covers too
 --   4. has a totem this encounter doesn't call for (only for basic totems and counters)
 --   5. has another recommended totem
 
@@ -37,8 +37,9 @@ local function HasLearned(shaman, key, known)
 end
 
 --- Turns recommendations into an array of needs: { key, element, group (nil if raid-wide),
--- isEssential, isCounter }. `rejected` is the set of alternatives that may not be used.
-local function ListNeeds(advice, roster, rejected)
+-- isEssential, isCounter }. `rejected` is the set of alternatives that may not be used. Totems in `covers`
+-- aren't needed.
+local function ListNeeds(advice, roster, rejected, covers)
 	local groups, seen = {}, {}
 	for _, member in pairs(roster.members) do
 		if member.online and not seen[member.group] then
@@ -50,7 +51,7 @@ local function ListNeeds(advice, roster, rejected)
 
 	local needs = {}
 	for _, entry in ipairs(advice) do
-		if not entry.avoid then
+		if not entry.avoid and not covers[entry.keys[1]] then
 			local key
 			for _, alternative in ipairs(entry.keys) do
 				key = key or not rejected[alternative] and alternative or nil
@@ -96,6 +97,8 @@ local function Match(needs, shamans, unwanted, context)
 			return nil
 		elseif not current or unwanted[current] or not HasLearned(shaman, current, known) then
 			return EMPTY
+		elseif context.covers[current] then
+			return SPARE
 		elseif wanted[current] then
 			local isSpare, totem = false, Totems.byKey[current]
 			for _, other in ipairs(totem.shared and shamans or {}) do
@@ -220,7 +223,7 @@ local function Best(advice, roster, shamans, avoid, context)
 				rejected[key], unwanted[key] = true, true
 			end
 		end
-		local taken, unmet = Match(ListNeeds(advice, roster, rejected), shamans, unwanted, context)
+		local taken, unmet = Match(ListNeeds(advice, roster, rejected, context.covers), shamans, unwanted, context)
 		local isPlaced = true
 		for _, need in ipairs(unmet) do
 			isPlaced = isPlaced and need.key ~= chosen
@@ -245,17 +248,19 @@ end
 --   roster, plan, known     described at Group.Shown()
 --   canEdit(name, element)  true if this slot may be changed
 --   essentialsOnly          optional; true to fill only the basic totems
+--   covers                  optional; the Paladins and Hunters who cover a totem, see Covers.Find
 --
 -- Returns two arrays:
 --   changes  { shaman, element, from, to }, sorted by shaman. `to` is nil to remove a totem
 --   unmet    { key, group } for each need that can't be met
-function Suggest.Fill(encounter, roster, plan, known, canEdit, essentialsOnly)
+function Suggest.Fill(encounter, roster, plan, known, canEdit, essentialsOnly, covers)
 	local advice = Encounters.Advice(encounter)
 	local context = {
 		plan = plan,
 		known = known,
 		canEdit = canEdit,
 		essentialsOnly = essentialsOnly,
+		covers = covers or {},
 	}
 	local shamans = {}
 	for _, shaman in ipairs(roster.shamans) do
@@ -287,11 +292,11 @@ end
 -- empty for a raid-wide one. If `encounter` is nil, only the totems recommended on every
 -- encounter are checked. If `essentialsOnly` is true, only the basic totems are. The other
 -- parameters are described at Suggest.Fill.
-function Suggest.Missing(encounter, roster, plan, known, essentialsOnly)
+function Suggest.Missing(encounter, roster, plan, known, essentialsOnly, covers)
 	encounter = encounter or NO_ENCOUNTER
 	local _, unmet = Suggest.Fill(encounter, roster, plan, known, function()
 		return true
-	end)
+	end, nil, covers)
 	local impossible = {}
 	for _, need in ipairs(unmet) do
 		impossible[need.key .. (need.group or "")] = true
@@ -300,7 +305,7 @@ function Suggest.Missing(encounter, roster, plan, known, essentialsOnly)
 	local missing = {}
 	for _, advice in ipairs(Encounters.Advice(encounter)) do
 		local isChecked = not advice.avoid and (advice.isEssential or not essentialsOnly)
-		local coverage = isChecked and Coverage.Check(advice.keys, roster, plan, known)
+		local coverage = isChecked and Coverage.Check(advice.keys, roster, plan, known, covers)
 		if coverage and coverage.state ~= "covered" then
 			local groups, isPossible = {}, true
 			if Encounters.IsPerGroup(advice) then

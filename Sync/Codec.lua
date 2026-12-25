@@ -11,6 +11,10 @@ local _, ns = ...
 --                         ";lock=w5675,a0" lists the slots they have locked, with their totems
 --   1T:p=Name,Name        follows a hello: these members of the group may also change the sender's
 --   1T:g=Guild,Guild      totems, and so may members of these guilds
+--   1W:Name,Name          these shamans don't have the addon and were just whispered their totems
+--   1C:3343:8184,Bran Holt,time,Editor Name:8181,,time,Editor Name
+--                         covers: the players who cover a resistance totem on the encounter with this
+--                         ID, one part per totem. The player's name is empty if the mark was removed
 --   1P:Mira Vale:e,8075   proposal: asks a shaman to change their own row. Only that shaman acts
 --                         on it, by changing the row and sending it
 --   1R:Shaman Name:e,8075,time,Editor Name:a,0,time,Editor Name
@@ -133,25 +137,56 @@ function Codec.EncodeRow(name, row)
 	return messages
 end
 
+--- Adds messages to an array that consist of `start` and as many of the names as fit.
+local function AddNames(messages, start, names)
+	local message = start
+	for _, name in ipairs(names) do
+		if message ~= start and #message + 1 + #name > MAX_BYTES then
+			messages[#messages + 1] = message
+			message = start
+		end
+		message = message .. (message ~= start and "," or "") .. name
+	end
+	if message ~= start then
+		messages[#messages + 1] = message
+	end
+	return messages
+end
+
 --- Returns the messages that follow a hello from a player with a trusted list. `trusted` has two
 -- arrays of names, { players, guilds }.
 function Codec.EncodeTrusted(trusted)
 	local messages = {}
 	for _, list in ipairs({ "players", "guilds" }) do
-		local start = VERSION .. "T:" .. TRUSTED[list] .. "="
-		local message = start
-		for _, name in ipairs(trusted[list]) do
-			if message ~= start and #message + 1 + #name > MAX_BYTES then
-				messages[#messages + 1] = message
-				message = start
-			end
-			message = message .. (message ~= start and "," or "") .. name
-		end
-		if message ~= start then
-			messages[#messages + 1] = message
-		end
+		AddNames(messages, VERSION .. "T:" .. TRUSTED[list] .. "=", trusted[list])
 	end
 	return messages
+end
+
+--- Returns the marks of an encounter as an array of messages. See Sync/Covers.lua.
+function Codec.EncodeCovers(encounter, marks)
+	local messages = {}
+	local start = VERSION .. "C:" .. encounter
+	local message = start
+	for key, cell in pairs(marks) do
+		local totem = Totems.byKey[key]
+		local name = cell.totem ~= Assignments.CLEARED and cell.totem or ""
+		local part = totem and (":%d,%s,%d,%s"):format(totem.spell, name, cell.at, cell.by) or ""
+		if #message + #part > MAX_BYTES then
+			messages[#messages + 1] = message
+			message = start
+		end
+		message = message .. part
+	end
+	if message ~= start then
+		messages[#messages + 1] = message
+	end
+	return messages
+end
+
+--- Returns the messages that tell the group which shamans were just whispered their totems.
+function Codec.EncodeWhispered(names)
+	return AddNames({}, VERSION .. "W:", names)
 end
 
 --- Returns a message that asks a shaman to change their row. `choices` is [element] = choice.
@@ -218,15 +253,19 @@ local function IsPlainName(name)
 	return #name <= MAX_NAME_BYTES and not name:find("|", 1, true)
 end
 
+local function SplitNames(text)
+	local names = {}
+	for name in text:gmatch("[^,]+") do
+		names[#names + 1] = name
+	end
+	return names
+end
+
 local function DecodeTrusted(body)
 	local letter, names = body:match("^(%a)=(.+)$")
 	for list, itsLetter in pairs(TRUSTED) do
 		if letter == itsLetter then
-			local message = { kind = "trusted", list = list, names = {} }
-			for name in names:gmatch("[^,]+") do
-				message.names[#message.names + 1] = name
-			end
-			return message
+			return { kind = "trusted", list = list, names = SplitNames(names) }
 		end
 	end
 	return nil
@@ -247,6 +286,22 @@ local function DecodeRow(body)
 		end
 	end
 	return { kind = "row", name = name, cells = cells }
+end
+
+local function DecodeCovers(body)
+	local encounter, rest = body:match("^(%d+)(:.+)$")
+	if not encounter then
+		return nil
+	end
+	local marks = {}
+	for part in rest:gmatch(":([^:]*)") do
+		local spell, name, at, by = part:match("^(%d+),([^,]*),(%d+),([^,]+)$")
+		local totem = bySpell[tonumber(spell)]
+		if totem and totem.coveredBy and IsPlainName(name) and IsPlainName(by) then
+			marks[totem.key] = { totem = name ~= "" and name or Assignments.CLEARED, at = tonumber(at), by = by }
+		end
+	end
+	return { kind = "covers", encounter = tonumber(encounter), marks = marks }
 end
 
 local function DecodeProposal(body)
@@ -278,10 +333,14 @@ function Codec.Decode(text)
 		return DecodeHello(body)
 	elseif letter == "R" then
 		return DecodeRow(body)
+	elseif letter == "C" then
+		return DecodeCovers(body)
 	elseif letter == "P" then
 		return DecodeProposal(body)
 	elseif letter == "T" then
 		return DecodeTrusted(body)
+	elseif letter == "W" then
+		return { kind = "whispered", names = SplitNames(body) }
 	end
 	return nil
 end

@@ -55,17 +55,19 @@ end
 --   shamans  array of { name, group, online }
 --   known    [name] = set of totem keys, or nil if that shaman's totems aren't known
 --   avoid    optional set of totem keys to avoid on the selected encounter
+--   covers   optional; the Paladins and Hunters who cover a totem on it, see Covers.Find
 --
 -- Returns two values: found[name][element] = { kind, severity, other = the other shaman, totem =
 -- their totem }, and the number of slots with a problem. Kinds and their severity:
 --   exclusive  high    the two totems overwrite each other
---   duplicate  high    another shaman's copy of a raid-wide buff covers the same players
+--   duplicate  high    another shaman's copy of a raid-wide buff, or a Paladin's or Hunter's, covers the
+--                      same players
 --              medium  the same for a buff that only affects the group
 --   avoid      medium  the totem makes this encounter harder
 --   unknown    medium  the shaman hasn't learned the totem
 --   repeated   low     another shaman in the group has the same totem. It gives no lasting buff, so
 --                      the second one may help or may be wasted
-function Conflicts.Find(shamans, assignments, known, avoid)
+function Conflicts.Find(shamans, assignments, known, avoid, covers)
 	local found, count = {}, 0
 	local placed = {} -- totems that can take effect; leaves out offline shamans and totems they haven't learned
 
@@ -77,6 +79,10 @@ function Conflicts.Find(shamans, assignments, known, avoid)
 					count = count + Mark(found, shaman.name, element, { kind = "unknown", severity = "medium" })
 				elseif shaman.online ~= false then
 					placed[#placed + 1] = { shaman = shaman, element = element, totem = Totems.byKey[key] }
+					if covers and covers[key] then
+						local problem = { kind = "duplicate", severity = "high", other = covers[key].name, totem = key }
+						count = count + Mark(found, shaman.name, element, problem)
+					end
 				end
 				if avoid and avoid[key] then
 					count = count + Mark(found, shaman.name, element, { kind = "avoid", severity = "medium" })

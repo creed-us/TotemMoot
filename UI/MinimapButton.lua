@@ -7,7 +7,7 @@ local _, ns = ...
 -- is therefore always created at login, and hidden if the option is off. If one of those addons
 -- moves the button, this file stops positioning it.
 --
--- The icon turns red when the assignments need attention. For shamans, the tooltip lists the
+-- The icon changes color when the assignments need attention. For shamans, the tooltip lists the
 -- totems in use.
 
 local L = ns.L
@@ -136,6 +136,7 @@ local function CheckSoon()
 	checkScheduled = true
 	C_Timer.After(CHECK_DELAY, function()
 		checkScheduled = false
+		button.alert:SetVertexColor(unpack(ns.Colors.Get().alert))
 		button.alert:SetShown(#Attention.Problems(Group.Shown()) > 0)
 	end)
 end
@@ -153,16 +154,15 @@ local function Create()
 	background:SetPoint("CENTER")
 	local icon = button:CreateTexture(nil, "ARTWORK")
 	button.icon = icon -- other addons use this field to restyle the button
-	icon:SetTexture(Widgets.LOGO)
+	icon:SetTexture(Widgets.LOGO_SMALL)
 	icon:SetSize(18, 18)
 	icon:SetPoint("CENTER")
-	-- A red copy of the logo that covers the icon. It is anchored to the icon because other addons
+	-- A tinted copy of the logo that covers the icon. It is anchored to the icon because other addons
 	-- may move or resize it.
 	local alert = button:CreateTexture(nil, "ARTWORK", nil, 1)
 	button.alert = alert
-	alert:SetTexture(Widgets.LOGO)
+	alert:SetTexture(Widgets.LOGO_SMALL)
 	alert:SetDesaturated(true)
-	alert:SetVertexColor(1, 0.1, 0.1, 0.9)
 	alert:SetAllPoints(icon)
 	alert:Hide()
 	local border = button:CreateTexture(nil, "OVERLAY")
@@ -187,8 +187,9 @@ local function Create()
 			end
 			GameTooltip:AddLine(" ")
 		end
+		local red, green, blue = unpack(ns.Colors.Get().text.high)
 		for _, line in ipairs(Attention.Problems(Group.Shown())) do
-			GameTooltip:AddLine(line, 1, 0.3, 0.3)
+			GameTooltip:AddLine(line, red, green, blue)
 		end
 		GameTooltip:AddLine(L.TIP_MINIMAP)
 	end)

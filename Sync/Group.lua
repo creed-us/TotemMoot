@@ -43,13 +43,14 @@ local CHANNELS = { RAID = true, PARTY = true, INSTANCE_CHAT = true }
 --- Stands for a version whose messages this one can't read.
 Group.INCOMPATIBLE = "incompatible"
 
---- The data shown on the Moot Board: { roster, plan, known, notFollowing, versions, openTo }, and
+--- The data shown on the Moot Board: { roster, plan, covers, known, notFollowing, versions, openTo }, and
 -- `steps` and `undone`, the changes that can be undone and redone; see Sync/History.lua.
 -- `live` is the real group. `preview` is the example raid from /moot test, which is never sent, saved or
 -- used for macros.
 local live = {
 	roster = { members = {}, shamans = {} },
 	plan = Assignments.New(),
+	covers = Assignments.New(), -- who covers a resistance instead of a shaman; see Sync/Covers.lua
 	known = {}, -- [shaman] = set of totem keys, or nil if they haven't sent a hello
 	notFollowing = {}, -- [shaman] = true if they follow nobody, or the set of editors they don't follow
 	versions = {}, -- [shaman] = version of the addon, or Group.INCOMPATIBLE
@@ -180,6 +181,8 @@ local function RequestPlan()
 	end)
 end
 
+Group.RequestPlan = RequestPlan
+
 --- Queues a shaman's row. The message is built when it is sent, so it has the latest changes.
 local function SendRow(name)
 	Transport.Send("row " .. name, function()
@@ -254,6 +257,7 @@ local function ShareAll(firmFor)
 		local delay = (firmFor or 0) + MyTurn() + (index - 1) * Transport.SEND_INTERVAL
 		ScheduleShare(shaman.name, delay, firmFor)
 	end
+	ns.Covers.ShareAll((firmFor or 0) + MyTurn() + #live.roster.shamans * Transport.SEND_INTERVAL, firmFor)
 end
 
 local function MyKnownTotems()
@@ -402,10 +406,19 @@ end
 -- Receiving
 -------------------------------------------------------------------------------
 
-local function MaySend(sender, name)
+--- True if this member lost the right to edit other rows a moment ago.
+local function WasJustDemoted(sender)
 	local demoted = demotedAt[sender.name]
-	return Roster.CanEdit(live.roster, sender.name, name)
-		or demoted ~= nil and GetTime() - demoted < ROSTER_LAG and live.roster.members[name] ~= nil
+	return demoted ~= nil and GetTime() - demoted < ROSTER_LAG
+end
+
+local function MaySend(sender, name)
+	return Roster.CanEdit(live.roster, sender.name, name) or WasJustDemoted(sender) and live.roster.members[name] ~= nil
+end
+
+--- False if a change received from another client is dated in the future.
+function Group.IsTimeValid(at)
+	return at <= GetServerTime() + MAX_CLOCK_AHEAD
 end
 
 --- Makes the changes that another member asked for, if this character lets them.
@@ -452,9 +465,8 @@ local function OnRow(sender, message)
 
 	local mine = message.name == live.roster.me
 	local changed, senderIsBehind = false, false
-	local latestAllowed = GetServerTime() + MAX_CLOCK_AHEAD
 	for element, cell in pairs(message.cells) do
-		if cell.at <= latestAllowed then
+		if Group.IsTimeValid(cell.at) then
 			local previous = live.plan:Cell(message.name, element)
 			local previousKey = mine and Group.MyFollowedAssignment(element)
 			if agreed.rows[message.name] then
@@ -533,6 +545,16 @@ local function OnMessage(_, prefix, text, channel, senderName)
 			openTo[message.list][ns.Trust.Key(name)] = true
 		end
 		NotifySoon()
+	elseif message.kind == "whispered" then
+		if Roster.IsLeading(live.roster, sender.name) then
+			ns.Whispers.OnSent(message.names)
+			NotifySoon()
+		end
+	elseif message.kind == "covers" then
+		local isAllowed = Roster.IsLeading(live.roster, sender.name) or WasJustDemoted(sender)
+		if isAllowed and ns.Covers.OnReceived(message) then
+			NotifySoon()
+		end
 	elseif message.kind == "request" then
 		-- Every client receives the answer, so one request is enough. The exception is a request
 		-- from someone who can send rows: they don't answer it themselves, and may have a change
@@ -621,6 +643,9 @@ local function Join()
 		for name in pairs(agreed.rows) do
 			SendRow(name) -- edits that were still queued when the interface was reloaded
 		end
+		ns.Covers.SendUnsent()
+		-- After a disconnect, this may be the only client that still has a mark and may share it.
+		ns.Covers.ShareAll(MyTurn())
 	end)
 	if ns.isShaman then
 		Events.On("SPELLS_CHANGED", Group.CheckHello)
@@ -640,6 +665,8 @@ local function ForgetPlan()
 	ns.Settings.character.group.saves = {}
 	live.steps, live.undone = nil, nil
 	ns.Trust.Forget()
+	ns.Covers.Forget()
+	ns.Whispers.Forget()
 end
 
 local function Leave()
@@ -695,6 +722,7 @@ local function TrackShamans(before)
 			firstSeen[name], live.known[name] = nil, nil
 			live.notFollowing[name], live.versions[name], live.openTo[name] = nil, nil, nil
 			live.plan:SetLocks(name, nil)
+			ns.Whispers.Forget(name)
 			proposals[name] = nil
 			if unanswered == name then
 				unanswered = nil
@@ -789,10 +817,11 @@ local function OnEnteringWorld(_, _, reloading)
 	local saved = ns.Settings.character.group
 	if not reloading and GetServerTime() - saved.savedAt > KEEP_AFTER_LOGOUT then
 		saved.rows, saved.agreed, saved.replaced, saved.editors, saved.guilds = {}, {}, {}, {}, {}
-		saved.saves = {}
+		saved.saves, saved.told, saved.covers, saved.agreedCovers = {}, {}, {}, {}
 	end
 	live.plan = Assignments.New(DropUnknownTotems(saved.rows))
 	agreed = Assignments.New(DropUnknownTotems(saved.agreed))
+	ns.Covers.Restore(saved)
 	RefreshRoster()
 
 	-- The group may not be available right after login, so the saved plan is kept for a while
@@ -833,7 +862,7 @@ end
 -- Functions for the Moot Board
 -------------------------------------------------------------------------------
 
---- Returns the data to show, for the real group or the example raid: { roster, plan, known,
+--- Returns the data to show, for the real group or the example raid: { roster, plan, covers, known,
 -- notFollowing, versions, openTo }.
 function Group.Shown()
 	return preview or live
@@ -873,7 +902,7 @@ function Group.CanEditSlot(name, element)
 	return Group.CanEdit(name)
 end
 
---- True if a function that assigns totems, such as Fill Gaps, may change this slot. They all leave locked
+--- True if a function that assigns totems, such as Auto Fill, may change this slot. They all leave locked
 -- slots alone, including the player's own.
 function Group.CanAssign(name, element)
 	return Group.CanEdit(name) and not Group.IsLocked(name, element)

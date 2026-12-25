@@ -57,6 +57,38 @@ function TestBoard:testGroupShowsShamansAndAppliesAChoice()
 	lu.assertEquals(cell.label.text_, ns.L.OWN_CHOICE)
 end
 
+function TestBoard:testTheColumnsFillTheBoard()
+	local _, ns, board = SmallGroup()
+	local scroll = board.list.parent
+	local inset = scroll.parent
+	local _, right = scroll:GetPoint() -- the bottom right corner is set last
+	local _, insetRight = inset:GetPoint()
+	local left = 8 + 6 -- of the inset, and of the list in it
+	lu.assertEquals(left + board.list.width, ns.Board.WIDTH + insetRight + right)
+	lu.assertTrue(-right >= 6 + 8, "room for the scroll bar")
+end
+
+--- The board follows the game's color-blind mode, also when it is switched while the board is open.
+function TestBoard:testColorBlindMode()
+	local c, ns, board = SmallGroup()
+	for _, name in ipairs({ "Mira Vale", "Thrainn Mysticae" }) do
+		ns.Group.Edit(name, "air", "windfury")
+	end
+	local cell = board.list.rows[1].cells[1]
+	local color
+	cell.background.SetColorTexture = function(_, ...)
+		color = { ... }
+	end
+	for _, isOn in ipairs({ true, false }) do
+		c.colorblind = isOn
+		c:Fire("CVAR_UPDATE", "colorblindMode", isOn and "1" or "0")
+		lu.assertEquals(color, isOn and { 1, 0.55, 0, 0.55 } or { 0.9, 0.15, 0.1, 0.35 })
+	end
+	color = nil
+	c:Fire("CVAR_UPDATE", "Sound_MasterVolume", "1")
+	lu.assertNil(color, "other settings don't redraw the board")
+end
+
 function TestBoard:testShiftClickSetsOwnChoiceOnlyWhenTurnedOn()
 	local c, ns, board = SmallGroup()
 	local cell = board.list.rows[1].cells[1]
@@ -228,7 +260,7 @@ function TestBoard:testRolesAreShownAndFollowChanges()
 	lu.assertEquals(lines, { "Mira Vale", "Healer" })
 end
 
-function TestBoard:testTheExampleIsAFourGroupRaidWithoutShamanTanks()
+function TestBoard:testTheExampleIsAFiveGroupRaidWithoutShamanTanks()
 	local _, ns = Open()
 	SlashCmdList.TOTEMMOOT("test")
 	local seen = {}
@@ -237,7 +269,7 @@ function TestBoard:testTheExampleIsAFourGroupRaidWithoutShamanTanks()
 		seen[row.role.atlas] = true
 	end
 	lu.assertEquals(seen, { ["icon-HEALER"] = true, ["icon-DAMAGER"] = true })
-	lu.assertEquals(#TotemMootFrame.tabs[1].panel.list.headings, 4)
+	lu.assertEquals(#TotemMootFrame.tabs[1].panel.list.headings, 5)
 
 	local group, kinds = ns.Group.Shown(), {}
 	for _, row in pairs((ns.Conflicts.Find(group.roster.shamans, group.plan, group.known))) do
@@ -306,8 +338,8 @@ function TestBoard:testExampleRaidIsNeverSentSavedOrUsed()
 	SlashCmdList.TOTEMMOOT("test")
 	local board = TotemMootFrame.tabs[1].panel
 	lu.assertTrue(board:IsVisible())
-	lu.assertEquals(#board.list.rows, 6)
-	lu.assertEquals(#board.list.headings, 4)
+	lu.assertEquals(#board.list.rows, 7)
+	lu.assertEquals(#board.list.headings, 5)
 	lu.assertFalse(board.list.headings[1].bar.shown, "only between groups")
 	lu.assertTrue(board.list.headings[2].bar.shown)
 	lu.assertEquals(board.status.text_, ns.L.BOARD_PREVIEW)
@@ -323,6 +355,38 @@ function TestBoard:testExampleRaidIsNeverSentSavedOrUsed()
 	lu.assertFalse(ns.Group.IsPreview())
 	lu.assertEquals(board.empty.text_, ns.L.BOARD_SOLO)
 	lu.assertFalse(board.list.rows[1].shown)
+end
+
+function TestBoard:testTheExampleRaidShowsEveryGroupCondition()
+	local _, ns = Open()
+	SlashCmdList.TOTEMMOOT("test")
+	local group, board = ns.Group.Shown(), TotemMootFrame.tabs[1].panel
+	local perGroup, missing = ns.EncounterStrip.PerGroup(), {}
+	lu.assertEquals(#perGroup, 3)
+	for index in ipairs(board.list.headings) do
+		missing[index] = #perGroup
+		for _, advice in ipairs(perGroup) do
+			local isAssigned = false
+			for _, shaman in ipairs(group.roster.shamans) do
+				local key = group.plan:Totem(shaman.name, ns.Totems.byKey[advice.keys[1]].element)
+				isAssigned = isAssigned or shaman.group == index and key == advice.keys[1]
+			end
+			missing[index] = missing[index] - (isAssigned and 1 or 0)
+		end
+	end
+	lu.assertEquals(missing, { 3, 1, 3, 1, 0 })
+	for index, heading in ipairs(board.list.headings) do
+		lu.assertEquals(heading.note.text_, index == 3 and ns.L.GROUP_NO_SHAMAN or "")
+	end
+end
+
+function TestBoard:testTheExampleRaidHasToScroll()
+	local _, ns = Open()
+	SlashCmdList.TOTEMMOOT("test")
+	local board = TotemMootFrame.tabs[1].panel
+	local visible = ns.Board.HEIGHT - 108 - 74 - 10 -- without the space above, below and inside the inset
+	local ownRow = 30 -- a player who isn't a shaman has no row
+	lu.assertTrue(board.list.height - ownRow > visible)
 end
 
 function TestBoard:testJoiningAGroupEndsTheExample()

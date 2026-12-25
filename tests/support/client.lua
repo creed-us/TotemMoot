@@ -130,6 +130,15 @@ function M.NewWidget(parent)
 	function widget:SetSize(width, height)
 		self.width, self.height = width, height
 	end
+	function widget:SetScale(scale)
+		self.scale = scale
+	end
+	function widget:GetScale()
+		return self.scale or 1
+	end
+	function widget:SetHeight(height)
+		self.height = height
+	end
 	function widget:SetWidth(width)
 		self.width = width
 	end
@@ -437,8 +446,21 @@ function M.New()
 			AddOnMessageLockdown = 11,
 		},
 	}
+	client.whispers = {} -- array of { to, text }
+	client.colorblind = false
+	C_CVar = {
+		GetCVarBool = function(name)
+			assert(name == "colorblindMode")
+			return client.colorblind
+		end,
+	}
 	C_ChatInfo = {
 		RegisterAddonMessagePrefix = function() end,
+		SendChatMessage = function(text, kind, language, target)
+			assert(kind == "WHISPER" and language == nil and #text <= 255)
+			assert(not client.inCombat and not client.locked, "whispered at a bad moment")
+			table.insert(client.whispers, { target, text })
+		end,
 		InChatMessagingLockdown = function()
 			return client.locked or false
 		end,

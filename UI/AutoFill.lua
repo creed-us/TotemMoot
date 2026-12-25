@@ -1,11 +1,11 @@
 local _, ns = ...
 
---- The Fill Gaps button and the panel with its suggested changes. Changes are made only when the
+--- The Auto Fill button and the panel with its suggested changes. Changes are made only when the
 -- player clicks Accept. Locked slots and shamans who don't follow the player's assignments are left out.
 -- The player can still assign totems to those shamans on the board.
 
-local FillGaps = {}
-ns.FillGaps = FillGaps
+local AutoFill = {}
+ns.AutoFill = AutoFill
 
 local L = ns.L
 local EncounterStrip, Group, Options, Widgets = ns.EncounterStrip, ns.Group, ns.Options, ns.Widgets
@@ -31,7 +31,7 @@ local function Suggest(essentialsOnly)
 	end
 	local changes, unmet = ns.Suggest.Fill(encounter, group.roster, group.plan, group.known, function(name, element)
 		return Group.CanAssign(name, element) and not IsLeftOut(name)
-	end, essentialsOnly)
+	end, essentialsOnly, ns.Covers.Find(group, encounter))
 
 	local leftOut = {}
 	for _, shaman in ipairs(group.roster.shamans) do
@@ -233,7 +233,7 @@ local function CreatePopup(parent)
 end
 
 --- Updates the button and the panel. Called each time the board is redrawn.
-function FillGaps.Refresh()
+function AutoFill.Refresh()
 	local canFill = false
 	for _, shaman in ipairs(Group.Shown().roster.shamans) do
 		canFill = canFill or Group.CanEdit(shaman.name)
@@ -256,7 +256,7 @@ function FillGaps.Refresh()
 end
 
 --- Creates the button and returns it. The board positions it.
-function FillGaps.Create(parent)
+function AutoFill.Create(parent)
 	popup = CreatePopup(parent)
 	button = Widgets.NewButton(parent, 90, L.FILL_BUTTON, function()
 		if popup:IsShown() then
