@@ -11,10 +11,10 @@ jobs:
     unit:
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
 
             # The WoW client uses Lua 5.1.
-            - uses: leafo/gh-actions-lua@v10
+            - uses: leafo/gh-actions-lua@v13
               with:
                   luaVersion: "5.1"
 

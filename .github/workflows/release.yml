@@ -19,20 +19,23 @@ jobs:
         permissions:
             contents: write
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               with:
                   fetch-depth: 0
 
             # The packager publishes any tag without "alpha" or "beta" as a finished release. The
             # change made here also publishes release candidates as betas. If the packager's check
             # is ever reworded, grep stops the release.
+            #
+            # The long number is the packager's commit for version 2.7.0. It is fixed, so that a new
+            # version is only used after it was looked at.
             - name: Package and release
               env:
                   CF_API_KEY: ${{ secrets.CF_API_KEY }}
                   GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
               run: |
                   packager="$RUNNER_TEMP/release.sh"
-                  curl -fsSL https://raw.githubusercontent.com/BigWigsMods/packager/v2/release.sh -o "$packager"
+                  curl -fsSL https://raw.githubusercontent.com/BigWigsMods/packager/01e8631a69c69d7654c788d152630d5fed9e3812/release.sh -o "$packager"
                   sed -i 's/elif \[\[ "${tag,,}" == \*"beta"\* \]\]/elif [[ "${tag,,}" =~ beta|-rc ]]/' "$packager"
                   grep -q 'elif \[\[ "${tag,,}" =~ beta|-rc \]\]' "$packager"
                   bash "$packager"
