@@ -7,8 +7,9 @@ local _, ns = ...
 -- addon's, and the game then blocks its own action bars. The same entries are shown in a list instead.
 --
 -- A menu is described by a function build(root), which adds the entries. Both kinds of menus have the
--- functions CreateTitle, CreateDivider, CreateButton, CreateCheckbox, CreateRadio and SetScrollMode. What
--- CreateButton returns can have entries of its own, which become a submenu.
+-- functions CreateTitle, CreateDivider, CreateButton, CreateCheckbox, CreateRadio, CreateTemplate and
+-- SetScrollMode. What CreateButton returns can have entries of its own, which become a submenu. The list only
+-- supports one template: MinimalSliderWithSteppersTemplate.
 
 local Menus = {}
 ns.Menus = Menus
@@ -66,6 +67,20 @@ end
 
 function Entry:CreateRadio(text, isSelected, select, data)
 	return Add(self, { kind = "radio", text = text, isSelected = isSelected, select = select, data = data })
+end
+
+function Entry:CreateTemplate(template)
+	return Add(self, { kind = "slider", template = template })
+end
+
+--- `initialize(frame)` is called whenever the slider is drawn, and returns its width and height.
+function Entry:AddInitializer(initialize)
+	self.initialize = initialize
+end
+
+--- `reset(frame)` is called before the frame is used again, and when the list closes.
+function Entry:AddResetter(reset)
+	self.reset = reset
 end
 
 --- `isEnabled` is true, false, or a function that returns one of them, as in the game's menus.
@@ -183,46 +198,77 @@ local function SetLine(line, entry)
 			line.tick:SetPoint("TOPLEFT", line.box, "TOPLEFT")
 		end
 	end
-	line:Show()
 end
 
---- Scrolls so that the line is in the middle, as far as possible.
-local function ScrollTo(line, height, view)
+local function NewTitle(parent)
+	local title = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	title:SetHeight(LINE_HEIGHT)
+	return title
+end
+
+local function NewDivider(parent)
+	local divider = parent:CreateTexture(nil, "ARTWORK")
+	divider:SetHeight(1)
+	divider:SetColorTexture(1, 1, 1, 0.2)
+	return divider
+end
+
+local function NewSlider(parent, template)
+	local slider = CreateFrame("Frame", nil, parent, template)
+	Gamepad.Skip(slider.Slider) -- the D-pad stops at the arrows beside it
+	return slider
+end
+
+local function ResetSliders()
+	for _, slider in ipairs(list.sliders) do
+		if slider.entry then
+			slider.entry.reset(slider)
+			slider.entry = nil
+		end
+	end
+end
+
+local function GetLines()
+	return list.order
+end
+
+--- Scrolls so that what is `top` below the start of the list is in the middle, as far as possible.
+local function ScrollTo(top, height, view)
 	list.scroll:UpdateScrollChildRect() -- the height of the content has just changed
-	local offset = line and line.top + LINE_HEIGHT / 2 - view / 2 or 0
-	list.scroll:SetVerticalScroll(math.max(0, math.min(offset, height - view)))
+	list.scroll:SetVerticalScroll(math.max(0, math.min(top + LINE_HEIGHT / 2 - view / 2, height - view)))
 end
 
---- Shows the last menu in the path. Returns the line to start on: the one of the submenu that was just
+--- Shows the last menu in the path. Returns the button to start on: the one of the submenu that was just
 -- left, otherwise the selected one, otherwise the first.
 function Draw(leftSubmenu)
 	local menu = list.path[#list.path]
-	local lines, titles, dividers = 0, 0, 0
 	local height, width = 0, MIN_WIDTH
 	local first, start
+	local tops = {} -- [button] = how far it is below the start of the list
+	ResetSliders()
+	list.order = {} -- the lines for the D-pad, as described in UI/Gamepad.lua
+	for _, pool in ipairs(list.pools) do
+		pool.used = 0
+	end
 
-	local function Next(pool, index, create)
-		pool[index] = pool[index] or create(list.content)
-		pool[index]:SetPoint("TOPLEFT", 0, -height)
-		pool[index]:Show()
-		return pool[index]
+	local function Next(pool, create, ...)
+		pool.used = pool.used + 1
+		local region = pool[pool.used] or create(list.content, ...)
+		pool[pool.used] = region
+		region:SetPoint("TOPLEFT", 0, -height)
+		return region
 	end
 	local function AddTitle(text)
-		titles = titles + 1
-		local title = Next(list.titles, titles, function(parent)
-			local new = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-			new:SetHeight(LINE_HEIGHT)
-			return new
-		end)
+		local title = Next(list.titles, NewTitle)
 		title:SetText(text)
 		width = math.max(width, title:GetStringWidth())
 		height = height + LINE_HEIGHT
 	end
 	local function AddLine(entry)
-		lines = lines + 1
-		local line = Next(list.lines, lines, NewLine)
+		local line = Next(list.lines, NewLine)
 		SetLine(line, entry)
-		line.top = height
+		tops[line] = height
+		table.insert(list.order, { line, scroll = list.scroll })
 		width = math.max(width, TEXT_LEFT + line.label:GetStringWidth() + ARROW_WIDTH)
 		height = height + LINE_HEIGHT
 		if entry.kind ~= "back" then
@@ -231,6 +277,17 @@ function Draw(leftSubmenu)
 		if entry == leftSubmenu or not start and entry.kind == "radio" and entry.isSelected(entry.data) then
 			start = line
 		end
+	end
+	local function AddSlider(entry)
+		local slider = Next(list.sliders, NewSlider, entry.template)
+		slider.entry = entry
+		local sliderWidth, sliderHeight = entry.initialize(slider)
+		slider:SetHeight(sliderHeight)
+		tops[slider.Back] = height
+		table.insert(list.order, { slider.Back, slider.Forward, scroll = list.scroll })
+		width = math.max(width, sliderWidth)
+		height = height + sliderHeight
+		first = first or slider.Back
 	end
 
 	if #list.path > 1 then
@@ -241,27 +298,22 @@ function Draw(leftSubmenu)
 		if entry.kind == "title" then
 			AddTitle(entry.text)
 		elseif entry.kind == "divider" then
-			dividers = dividers + 1
-			local divider = Next(list.dividers, dividers, function(parent)
-				local new = parent:CreateTexture(nil, "ARTWORK")
-				new:SetHeight(1)
-				new:SetColorTexture(1, 1, 1, 0.2)
-				return new
-			end)
-			divider:SetPoint("TOPLEFT", 0, -height - math.floor(DIVIDER_HEIGHT / 2))
+			Next(list.dividers, NewDivider):SetPoint("TOPLEFT", 0, -height - math.floor(DIVIDER_HEIGHT / 2))
 			height = height + DIVIDER_HEIGHT
+		elseif entry.kind == "slider" then
+			AddSlider(entry)
 		else
 			AddLine(entry)
 		end
 	end
-	for _, pool in ipairs({ list.lines, list.dividers }) do
+	for _, pool in ipairs({ list.lines, list.dividers, list.sliders }) do
 		for _, region in ipairs(pool) do
 			region:SetWidth(width)
 		end
 	end
-	for pool, count in pairs({ [list.lines] = lines, [list.titles] = titles, [list.dividers] = dividers }) do
-		for index = count + 1, #pool do
-			pool[index]:Hide()
+	for _, pool in ipairs(list.pools) do
+		for index, region in ipairs(pool) do
+			region:SetShown(index <= pool.used)
 		end
 	end
 
@@ -271,7 +323,8 @@ function Draw(leftSubmenu)
 	list.scroll:SetSize(width, view)
 	list:SetSize(width + 2 * MARGIN + (height > view and SCROLL_BAR_SPACE or 0), view + 2 * MARGIN)
 	start = start or first
-	ScrollTo(start, height, view)
+	ScrollTo(tops[start] or 0, height, view)
+	Gamepad.Update()
 	return start
 end
 
@@ -280,12 +333,13 @@ local function OnCombatStarted()
 end
 
 local function CreateList()
-	local host = Gamepad.NewHost(true, GoBack)
+	local host = Gamepad.NewHost(true, GoBack, GetLines)
 	local frame = Widgets.NewPanel(host, MIN_WIDTH, LINE_HEIGHT)
 	frame:SetFrameStrata("FULLSCREEN_DIALOG") -- above the addon's panels, like the game's menus
 	frame:SetClampedToScreen(true)
 	frame.host = host
-	frame.lines, frame.titles, frame.dividers = {}, {}, {}
+	frame.lines, frame.titles, frame.dividers, frame.sliders = {}, {}, {}, {}
+	frame.pools = { frame.lines, frame.titles, frame.dividers, frame.sliders }
 
 	frame.scroll = CreateFrame("ScrollFrame", nil, frame, "ScrollFrameTemplate")
 	frame.scroll:SetPoint("TOPLEFT", MARGIN, -MARGIN)
@@ -302,6 +356,7 @@ local function CreateList()
 		self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
 		Events.Off("PLAYER_REGEN_DISABLED", OnCombatStarted)
 		GameTooltip_Hide()
+		ResetSliders()
 		self:Hide() -- also runs when the whole interface is hidden, so that the list doesn't reappear with it
 		Gamepad.Release(host)
 	end)
@@ -339,7 +394,8 @@ local function ToggleList(owner, build, onPicked)
 	list.owner, list.path, list.onPicked = owner, { menu }, onPicked
 	Widgets.MatchScale(list, owner)
 	list:ClearAllPoints()
-	list:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
+	-- Not attached to the owner, which moves when the slider in the list changes the window's size.
+	list:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", owner:GetLeft(), owner:GetBottom() - 2)
 	local start = Draw()
 	list:Show()
 	Gamepad.Focus(list.host, start)

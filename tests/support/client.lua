@@ -285,26 +285,37 @@ function M.NewWidget(parent)
 	})
 end
 
---- An entry of a menu with the game's slider. The menu calls the initializers whenever it draws the entry, and the
--- resetters when it closes. The game then uses the same frame in other menus.
-function M.NewMenuSlider()
-	local initializers, resetters, callbacks = {}, {}, {}
-	local slider = {}
-	local frame = {}
+--- Adds what the game's slider has to a frame: the slider itself, and an arrow button on either side of it.
+local function MakeSlider(frame)
+	local callbacks = {}
+	local function SetValue(value)
+		frame.value = math.max(frame.low, math.min(value, frame.high))
+		frame.Back:SetEnabled(frame.value > frame.low)
+		frame.Forward:SetEnabled(frame.value < frame.high)
+		for owner, callback in pairs(callbacks) do
+			callback(owner, frame.value)
+		end
+	end
+	frame.Slider = CreateFrame("Slider", nil, frame)
+	frame.Slider:SetPoint("TOPLEFT", 19, 0)
+	frame.Slider:SetPoint("BOTTOMRIGHT", -19, 0)
+	frame.Slider:SetScript("OnMouseDown", function() end) -- the D-pad stops at any frame that has this
+	frame.Back, frame.Forward = CreateFrame("Button", nil, frame), CreateFrame("Button", nil, frame)
+	frame.Back:SetSize(11, 19)
+	frame.Back:SetPoint("RIGHT", frame.Slider, "LEFT", -4, 0)
+	frame.Back:SetScript("OnClick", function()
+		SetValue(frame.value - frame.step)
+	end)
+	frame.Forward:SetSize(9, 18)
+	frame.Forward:SetPoint("LEFT", frame.Slider, "RIGHT", 4, 0)
+	frame.Forward:SetScript("OnClick", function()
+		SetValue(frame.value + frame.step)
+	end)
 
-	function slider:AddInitializer(initializer)
-		table.insert(initializers, initializer)
-	end
-	function slider:AddResetter(resetter)
-		table.insert(resetters, resetter)
-	end
-
-	function frame:SetEnabled(isEnabled)
-		slider.isEnabled = isEnabled
-	end
 	function frame:Init(value, low, high, steps, formatters)
-		slider.value, slider.low, slider.high, slider.step = value, low, high, (high - low) / steps
-		slider.format = formatters[MinimalSliderWithSteppersMixin.Label.Top]
+		self.low, self.high, self.step = low, high, (high - low) / steps
+		self.format = formatters[MinimalSliderWithSteppersMixin.Label.Top]
+		SetValue(value)
 	end
 	function frame:RegisterCallback(event, callback, owner)
 		assert(event == "OnValueChanged")
@@ -315,7 +326,33 @@ function M.NewMenuSlider()
 		callbacks[owner] = nil
 	end
 	function frame:Release()
-		slider.released = true
+		self.isReleased = true
+	end
+	--- Drags the slider. Like in the game, the value isn't always exactly a whole number.
+	function frame:Drag(value)
+		SetValue(value - 0.0000001)
+	end
+	function frame:Text()
+		return self.format(self.value)
+	end
+	function frame:CheckReleased()
+		assert(next(callbacks) == nil, "the next menu would change the option")
+		assert(self.isReleased)
+	end
+end
+
+--- An entry of a menu with the game's slider. The menu calls the initializers whenever it draws the entry, and the
+-- resetters when it closes. The game then uses the same frame in other menus.
+function M.NewMenuSlider()
+	local initializers, resetters = {}, {}
+	local frame = CreateFrame("Frame", nil, nil, "MinimalSliderWithSteppersTemplate")
+	local slider = { frame = frame }
+
+	function slider:AddInitializer(initializer)
+		table.insert(initializers, initializer)
+	end
+	function slider:AddResetter(resetter)
+		table.insert(resetters, resetter)
 	end
 
 	function slider:Draw()
@@ -324,22 +361,11 @@ function M.NewMenuSlider()
 			assert(width > 0 and height > 0, "the menu needs the size")
 		end
 	end
-	--- Drags the slider. Like in the game, the value isn't always exactly a whole number.
-	function slider:Drag(value)
-		self.value = value + 0.0000001
-		for owner, callback in pairs(callbacks) do
-			callback(owner, self.value)
-		end
-	end
-	function slider:Text()
-		return self.format(self.value)
-	end
 	function slider:Close()
 		for _, resetter in ipairs(resetters) do
 			resetter(frame)
 		end
-		assert(next(callbacks) == nil, "the next menu would change the option")
-		assert(self.released)
+		frame:CheckReleased()
 	end
 	return slider
 end
@@ -368,6 +394,8 @@ function M.New()
 		frame:SetSize(unpack(Layout.TEMPLATE_SIZES[template] or {}))
 		if template == "PortraitFrameTemplate" then
 			frame.CloseButton = CreateFrame("Button", nil, frame, "UIPanelCloseButtonDefaultAnchors")
+		elseif template == "MinimalSliderWithSteppersTemplate" then
+			MakeSlider(frame)
 		elseif template == "UIPanelCloseButtonDefaultAnchors" then
 			frame:SetSize(28, 28)
 			frame:SetPoint("TOPRIGHT", 0, 3)
@@ -729,6 +757,8 @@ function M.New()
 		end,
 	}
 	UIParent = M.NewWidget()
+	Minimap:SetSize(200, 200)
+	Minimap:SetPoint("TOPRIGHT", UIParent, -10, -10)
 	GameTooltip = M.NewWidget()
 	GameTooltip_Hide = function() end
 	MacroFrame = nil
@@ -866,7 +896,7 @@ function M.New()
 	SmartNavigation = {
 		SetTargetButtonForFrame = function(_, frame, button)
 			Check()
-			if client.focus == frame then
+			if client.focus == frame and client.selected ~= button then -- otherwise the game does nothing
 				Select(button)
 			end
 		end,
@@ -902,7 +932,8 @@ function M.New()
 		end
 		for _, child in ipairs(frame.children) do
 			if child.shown and not self.skipped[child] then
-				if (child.kind or ""):find("Button$") or child.kind == "EditBox" or self.stops[child] then
+				local isButton = (child.kind or ""):find("Button$") or child.kind == "EditBox"
+				if isButton or child.scripts.OnMouseDown or self.stops[child] then
 					found[#found + 1], scrolls[child] = child, scroll
 				end
 				self:Stops(child, scroll, found, scrolls)

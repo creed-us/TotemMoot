@@ -546,21 +546,23 @@ function TestOptions:testTheSizeSliderInTheGearMenu()
 	local gear = TotemMootFrame.tabs[1].panel.options
 	gear:GenerateMenu()
 	local slider = gear.sliders[1]
+	local frame = slider.frame
+	frame:SetEnabled(false) -- as another menu may have left it
 	slider:Draw()
-	lu.assertTrue(slider.isEnabled)
-	lu.assertEquals({ slider.low, slider.high, slider.step }, { 70, 140, 5 })
-	lu.assertEquals(slider:Text(), "Size: 90%")
+	lu.assertTrue(frame.enabled)
+	lu.assertEquals({ frame.low, frame.high, frame.step }, { 70, 140, 5 })
+	lu.assertEquals(frame:Text(), "Size: 90%")
 
-	slider:Drag(115)
-	lu.assertEquals(slider:Text(), "Size: 115%")
+	frame:Drag(115)
+	lu.assertEquals(frame:Text(), "Size: 115%")
 	lu.assertEquals(TotemMootDB.options.windowSize, 115)
 	lu.assertEquals(TotemMootFrame:GetScale(), 1.15, "changes while the slider is dragged")
 	lu.assertEquals(page.settings.TOTEMMOOT_WINDOWSIZE:GetValue(), 115)
 
 	slider:Draw() -- the menu does this when another option is clicked
-	lu.assertEquals(slider.value, 115)
+	lu.assertEquals(frame.value, 115)
 	slider:Close()
-	slider:Drag(70)
+	frame:Drag(80)
 	lu.assertEquals(ns.Options.Get("windowSize"), 115)
 end
 
@@ -591,7 +593,7 @@ function TestOptions:testTheGearMenuStaysWhereItIsWhileTheWindowChangesItsSize()
 	end
 	lu.assertEquals(Where(), { 720, 480, 18, 19.2 })
 	gear.sliders[1]:Draw()
-	gear.sliders[1]:Drag(140)
+	gear.sliders[1].frame:Drag(140)
 	lu.assertEquals(Where(), { 720, 480, 18, 19.2 })
 	gear:GenerateMenu()
 	lu.assertEquals(Where()[1], 840, "it follows the gear the next time")

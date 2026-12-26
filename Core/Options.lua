@@ -297,7 +297,7 @@ local function AddSlider(root, option)
 		end, Options)
 		return SLIDER_WIDTH, SLIDER_HEIGHT
 	end)
-	-- The game uses the frame again in other menus.
+	-- The frame is used again in other menus.
 	slider:AddResetter(function(frame)
 		frame:UnregisterCallback(Slider.Event.OnValueChanged, Options)
 		frame:Release()
@@ -305,26 +305,11 @@ local function AddSlider(root, option)
 	return slider
 end
 
---- Adds a submenu to a menu with every value of a slider, for controllers.
-local function AddSliderValues(root, option)
-	local range = Options.SLIDERS[option]
-	local label = L.OPTION_VALUE:format(L["OPTION_" .. option], Percent(Options.Get(option)))
-	local submenu = root:CreateButton(label)
-	for step = range.min, range.max, range.step do
-		submenu:CreateRadio(Percent(step), function(value)
-			return Options.Get(option) == value
-		end, function(value)
-			Options.Set(option, value)
-		end, step)
-	end
-	return submenu
-end
-
 --- Adds an option to a menu and returns the entry.
 local function AddToMenu(root, option)
 	local label, entry = L["OPTION_" .. option], nil
 	if Options.SLIDERS[option] then
-		return (ns.Gamepad.IsOn() and AddSliderValues or AddSlider)(root, option)
+		return AddSlider(root, option)
 	elseif Options.CHOICES[option] then
 		entry = root:CreateButton(label)
 		Options.AddChoices(entry, option)

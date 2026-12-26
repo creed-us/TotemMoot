@@ -288,22 +288,100 @@ function TestGamepad:testPanelsHaveTheSizeOfTheWindow()
 	lu.assertAlmostEquals(self.board.encounter.popup:GetEffectiveScale(), 1.3, 0.001)
 end
 
---- The list has no slider, so the sizes are in a submenu.
+--- The list has the same slider as the game's menu.
 function TestGamepad:testChoosesTheWindowSize()
 	self:Open()
 	local gear = self.board.options
 	gear:OpenMenu()
-	self:Pick("Size: 100%")
-	local lines = self:Lines()
-	lu.assertEquals(#lines, 16, "Back and the sizes")
-	lu.assertEquals({ lines[2], lines[8], lines[16] }, { "70%", "*100%", "140%" })
-	lu.assertEquals(self:Selected(), "100%")
-	self:Pick("125%")
-	lu.assertEquals(self.window:GetScale(), 1.25)
-	Same(self.c.focus, self.host)
+	local list = self:List()
+	local slider = list.sliders[1]
+	lu.assertTrue(slider:IsVisible())
+	lu.assertEquals(slider:Text(), "Size: 100%")
+	self:Select(slider.Back)
+	Click(self:Press("RIGHT"))
+	lu.assertEquals(slider:Text(), "Size: 105%")
+	lu.assertEquals(self.window:GetScale(), 1.05)
+	Click(self:Press("LEFT"))
+	Click(self.c.selected)
+	lu.assertEquals(self.window:GetScale(), 0.95)
+	lu.assertTrue(list.shown, "stays open")
+
+	slider:Drag(125) -- with the mouse
+	lu.assertEquals(self.ns.Options.Get("windowSize"), 125)
+	self.c:PressB()
+	slider:CheckReleased()
 	gear:OpenMenu()
-	self:Pick("Size: 125%")
-	lu.assertEquals(self:Selected(), "125%")
+	lu.assertEquals(slider:Text(), "Size: 125%")
+	lu.assertEquals(#list.sliders, 1, "uses the same frame again")
+	gear:OpenMenu()
+	lu.assertFalse(list.shown)
+
+	self.ns.Window.Open("macros")
+	TotemMootFrame.tabs[2].panel.options:OpenMenu()
+	lu.assertFalse(slider.shown, "other menus don't have it")
+	lu.assertEquals(self.ns.Options.Get("windowSize"), 125)
+end
+
+--- Otherwise it would move away from the mouse while the slider is dragged.
+function TestGamepad:testTheListStaysWhereItIsWhileTheWindowChangesItsSize()
+	self:Open()
+	local gear = self.board.options
+	gear:OpenMenu()
+	local list = self:List()
+	local left, top, below = list:GetLeft(), list:GetTop(), gear:GetBottom()
+	lu.assertAlmostEquals(left, gear:GetLeft(), 0.001)
+	lu.assertAlmostEquals(top, below - 2, 0.001)
+	gear:SetPoint("TOPRIGHT", -200, -100) -- stands for a change of the size
+	lu.assertTrue(gear:GetBottom() < below)
+	lu.assertEquals({ list:GetLeft(), list:GetTop() }, { left, top })
+end
+
+function TestGamepad:testTheDPadFollowsTheLinesOfAList()
+	self:Open()
+	self.board.options:OpenMenu()
+	local slider = self:List().sliders[1]
+	self.start = slider.Back
+	local count = self:CheckEveryMove()
+	lu.assertEquals(count, #self:Lines() + 2, "every line and both arrows")
+	self:Select(slider.Back)
+	local below = self:Press("DOWN")
+	lu.assertEquals(below.label.text_, "Remember Position")
+	Same(self:Press("UP"), slider.Back)
+
+	-- The lines of a submenu use the same frames.
+	self:Pick("Show")
+	self:Pick("Opens")
+	self.start = self.c.selected
+	lu.assertEquals(self:CheckEveryMove(), #self:Lines())
+	self.c:PressB()
+	lu.assertEquals(self:Selected(), "Opens")
+	lu.assertEquals(slider:Text(), "Size: 100%")
+	self.start = slider.Back
+	lu.assertEquals(self:CheckEveryMove(), count)
+	self.c:PressB()
+
+	Click(self:Slot(1, "earth"))
+	self.start = self.c.selected
+	lu.assertEquals(self:CheckEveryMove(), #self:Lines())
+end
+
+--- The game doesn't tell the addon when the D-pad stays on the same button.
+function TestGamepad:testTheDPadKnowsTheLinesOfASubmenuThatStartsOnTheSameButton()
+	self:Open()
+	self.ns.Menus.Open(self.board.options, function(root)
+		root:CreateButton("First", function() end)
+		local submenu = root:CreateButton("Second")
+		for index = 1, 3 do
+			submenu:CreateButton("Entry " .. index, function() end)
+		end
+	end)
+	local second = self:Press("DOWN")
+	lu.assertEquals(self:Selected(), "Second")
+	Click(second)
+	Same(self.c.selected, second)
+	lu.assertEquals(self:Selected(), "Entry 1")
+	self:Press("DOWN")
+	lu.assertEquals(self:Selected(), "Entry 2")
 end
 
 function TestGamepad:testAnEntryTurnsGrayWhileTheListIsOpen()
