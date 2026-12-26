@@ -24,6 +24,20 @@ function TestAddon:testLoadsQuietly()
 	lu.assertEquals(c.chat, {})
 end
 
+function TestAddon:testTheStartupMessageIsOptional()
+	for _, isOn in ipairs({ false, true }) do
+		local c = require("shaman").Start(function()
+			TotemMootDB = { options = { startupMessage = isOn } }
+		end)
+		local expected = isOn and { "|cff0070ddTotem Moot|r loaded. Type /moot to open the window." } or {}
+		lu.assertEquals(c.chat, expected)
+	end
+	local c = require("shaman").Start(function()
+		TotemMootDB = nil
+	end)
+	lu.assertEquals(c.chat, {}, "off for new players")
+end
+
 function TestAddon:testStatusCommand()
 	local c, ns = Start("WARRIOR")
 	c.inGroup, c.inRaid = true, true

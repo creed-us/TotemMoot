@@ -33,6 +33,7 @@ Settings.DEFAULT_OPTIONS = {
 	windowSize = 100, -- percent
 	minimapButton = false,
 	minimapTab = "last", -- the tab the minimap button opens; see Options.CHOICES
+	startupMessage = false, -- print a chat message at login
 }
 
 --- Options with a separate value for each character.

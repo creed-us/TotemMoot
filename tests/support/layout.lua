@@ -133,6 +133,9 @@ function Layout.AddTo(frame)
 		local left, bottom, _, height = Layout.Rect(self)
 		return left and bottom + height
 	end
+	function frame:GetWidth()
+		return select(3, Layout.Rect(self)) or self.width or 0
+	end
 	function frame:GetHeight()
 		return self.height or select(4, Layout.Rect(self)) or 0
 	end

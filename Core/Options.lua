@@ -14,9 +14,10 @@ local L = ns.L
 local Options = {}
 ns.Options = Options
 
---- Each section needs a heading in Locales, SECTION_<name>. `tab` is the tab whose gear menu has the
--- section, or nil if it is only on the options page, which has all of them. If a section has a
--- `parent`, its other options are indented below that one, and grayed out while it is off.
+--- Each section needs a heading in Locales, SECTION_<name>. The names of its options don't repeat what the
+-- heading says. `tab` is the tab whose gear menu has the section, or nil if it is only on the options page, which
+-- has all of them. If a section has a `parent`, its other options are grayed out while that one is off, and
+-- indented below it on the page.
 Options.SECTIONS = {
 	{ name = "board", tab = "board", "groupByEffect", "hideUnlearned", "totemsByGroup", "shiftOwnChoice" },
 	{ name = "encounters", tab = "board", "selectNext", "fillRecommended", "readyCheck" },
@@ -46,10 +47,10 @@ Options.SECTIONS = {
 		"windowSize",
 		"rememberPosition",
 		"lockPosition",
-		"minimapButton",
-		"minimapTab",
 		"openMacro",
 	},
+	{ name = "minimap", tab = "board", parent = "minimapButton", "minimapButton", "minimapTab" },
+	{ name = "chat", tab = "board", "startupMessage" },
 }
 
 --- Options that aren't in a gear menu, because the tab itself has a control for them.
@@ -90,7 +91,7 @@ Options.CHECKLISTS = {
 	followInGroup = { "leader", "guild", "friends", "trusted" }, -- only raids have assistants
 }
 
---- [option] = the range of a slider, in percent. Sliders are only on the options page.
+--- [option] = the range of a slider, in percent.
 Options.SLIDERS = {
 	chimeVolume = { min = 5, max = 100, step = 5 },
 	windowSize = { min = 70, max = 140, step = 5 },
@@ -126,9 +127,15 @@ Options.ACTIONS = {
 }
 local EVERYONE = "everyone"
 
+local SLIDER_WIDTH, SLIDER_HEIGHT = 200, 40 -- in a menu
+
 local listeners = {} -- [option] = function(value)
 local gameSettings = {} -- [option] = the game's setting object for that row of the options page
 local pageID -- the game's number for the options page
+
+local function Round(value)
+	return math.floor(value + 0.5)
+end
 
 local function Saved(option)
 	local isPerCharacter = ns.Settings.DEFAULT_CHARACTER_OPTIONS[option] ~= nil
@@ -151,6 +158,12 @@ function Options.Set(option, value)
 	if gameSettings[option] then
 		gameSettings[option]:NotifyUpdate() -- updates the options page if it is open
 	end
+end
+
+--- True unless the option is off. `option` is a checkbox or has "off" as one of its choices.
+local function IsOn(option)
+	local value = Options.Get(option)
+	return value ~= false and value ~= "off"
 end
 
 --- Calls `listener(value)` when the option is set, from a menu or the options page.
@@ -264,22 +277,82 @@ function Options.AddChecklist(root, option)
 	end
 end
 
---- Adds an option to a menu, as a checkbox or as a submenu of values.
+local function Percent(value)
+	return L.PERCENT:format(value)
+end
+
+--- Adds the game's slider to a menu. Its label has the name of the option and the current value.
+local function AddSlider(root, option)
+	local range, Slider = Options.SLIDERS[option], MinimalSliderWithSteppersMixin
+	local slider = root:CreateTemplate("MinimalSliderWithSteppersTemplate")
+	slider:AddInitializer(function(frame)
+		frame:SetEnabled(true)
+		frame:Init(Options.Get(option), range.min, range.max, (range.max - range.min) / range.step, {
+			[Slider.Label.Top] = function(value)
+				return L.OPTION_VALUE:format(L["OPTION_" .. option], Percent(Round(value)))
+			end,
+		})
+		frame:RegisterCallback(Slider.Event.OnValueChanged, function(_, value)
+			Options.Set(option, Round(value))
+		end, Options)
+		return SLIDER_WIDTH, SLIDER_HEIGHT
+	end)
+	-- The game uses the frame again in other menus.
+	slider:AddResetter(function(frame)
+		frame:UnregisterCallback(Slider.Event.OnValueChanged, Options)
+		frame:Release()
+	end)
+	return slider
+end
+
+--- Adds a submenu to a menu with every value of a slider, for controllers.
+local function AddSliderValues(root, option)
+	local range = Options.SLIDERS[option]
+	local label = L.OPTION_VALUE:format(L["OPTION_" .. option], Percent(Options.Get(option)))
+	local submenu = root:CreateButton(label)
+	for step = range.min, range.max, range.step do
+		submenu:CreateRadio(Percent(step), function(value)
+			return Options.Get(option) == value
+		end, function(value)
+			Options.Set(option, value)
+		end, step)
+	end
+	return submenu
+end
+
+--- Adds an option to a menu and returns the entry.
 local function AddToMenu(root, option)
-	local label = L["OPTION_" .. option]
-	if Options.CHOICES[option] then
-		Options.AddChoices(root:CreateButton(label), option)
+	local label, entry = L["OPTION_" .. option], nil
+	if Options.SLIDERS[option] then
+		return (ns.Gamepad.IsOn() and AddSliderValues or AddSlider)(root, option)
+	elseif Options.CHOICES[option] then
+		entry = root:CreateButton(label)
+		Options.AddChoices(entry, option)
+		return entry
 	elseif Options.ACTIONS[option] then
-		AddTooltip(root:CreateButton(label, Options.ACTIONS[option].open), option)
+		entry = root:CreateButton(label, Options.ACTIONS[option].open)
 	else
-		AddTooltip(
-			root:CreateCheckbox(label, function()
-				return Options.Get(option)
-			end, function()
-				Options.Set(option, not Options.Get(option))
-			end),
-			option
-		)
+		entry = root:CreateCheckbox(label, function()
+			return Options.Get(option)
+		end, function()
+			Options.Set(option, not Options.Get(option))
+		end)
+	end
+	AddTooltip(entry, option)
+	return entry
+end
+
+local function AddSectionToMenu(root, section)
+	root:CreateTitle(L["SECTION_" .. section.name])
+	for _, option in ipairs(section) do
+		if not ON_TAB[option] then
+			local entry = AddToMenu(root, option)
+			if section.parent and option ~= section.parent then
+				entry:SetEnabled(function()
+					return IsOn(section.parent)
+				end)
+			end
+		end
 	end
 end
 
@@ -309,15 +382,10 @@ function Options.FillMenu(root, tab)
 	end
 	for _, section in ipairs(Options.SECTIONS) do
 		if section.tab == tab then
-			root:CreateTitle(L["SECTION_" .. section.name])
-			for _, option in ipairs(section) do
-				if not ON_TAB[option] and not Options.SLIDERS[option] then
-					AddToMenu(root, option)
-				end
-			end
+			AddSectionToMenu(root, section)
+			root:CreateDivider()
 		end
 	end
-	root:CreateDivider()
 	Options.AddPageButton(root)
 end
 
@@ -400,9 +468,7 @@ end
 --- Creates the game's slider for a setting in percent.
 local function CreateSlider(category, setting, range, tip)
 	local options = Settings.CreateSliderOptions(range.min, range.max, range.step)
-	options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(value)
-		return L.PERCENT:format(value)
-	end)
+	options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, Percent)
 	return Settings.CreateSlider(category, setting, options, tip)
 end
 
@@ -445,7 +511,7 @@ local function AddToPage(category, layout, option)
 	local setting, tip = Register(category, option, type(default), default, function()
 		return Options.Get(option)
 	end, function(value)
-		Store(option, slider and math.floor(value + 0.5) or value)
+		Store(option, slider and Round(value) or value)
 	end)
 	if slider then
 		return CreateSlider(category, setting, slider, tip)
@@ -472,7 +538,7 @@ function Options.Register()
 				parentRow = row
 			elseif parentRow then
 				row:SetParentInitializer(parentRow, function()
-					return Options.Get(section.parent) ~= "off"
+					return IsOn(section.parent)
 				end)
 			end
 		end

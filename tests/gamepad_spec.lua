@@ -288,6 +288,41 @@ function TestGamepad:testPanelsHaveTheSizeOfTheWindow()
 	lu.assertAlmostEquals(self.board.encounter.popup:GetEffectiveScale(), 1.3, 0.001)
 end
 
+--- The list has no slider, so the sizes are in a submenu.
+function TestGamepad:testChoosesTheWindowSize()
+	self:Open()
+	local gear = self.board.options
+	gear:OpenMenu()
+	self:Pick("Size: 100%")
+	local lines = self:Lines()
+	lu.assertEquals(#lines, 16, "Back and the sizes")
+	lu.assertEquals({ lines[2], lines[8], lines[16] }, { "70%", "*100%", "140%" })
+	lu.assertEquals(self:Selected(), "100%")
+	self:Pick("125%")
+	lu.assertEquals(self.window:GetScale(), 1.25)
+	Same(self.c.focus, self.host)
+	gear:OpenMenu()
+	self:Pick("Size: 125%")
+	lu.assertEquals(self:Selected(), "125%")
+end
+
+function TestGamepad:testAnEntryTurnsGrayWhileTheListIsOpen()
+	self:Open()
+	self.board.options:OpenMenu()
+	local function Opens()
+		for _, line in ipairs(self:List().lines) do
+			if line.shown and line.label.text_ == "Opens" then
+				return line.enabled
+			end
+		end
+	end
+	lu.assertFalse(Opens())
+	self:Pick("Show")
+	lu.assertTrue(Opens())
+	self:Pick("Show")
+	lu.assertFalse(Opens())
+end
+
 function TestGamepad:testChoosesAnEncounter()
 	self:Open()
 	local strip, focused = self.board.encounter, false

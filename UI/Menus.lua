@@ -68,6 +68,7 @@ function Entry:CreateRadio(text, isSelected, select, data)
 	return Add(self, { kind = "radio", text = text, isSelected = isSelected, select = select, data = data })
 end
 
+--- `isEnabled` is true, false, or a function that returns one of them, as in the game's menus.
 function Entry:SetEnabled(isEnabled)
 	self.isEnabled = isEnabled
 end
@@ -84,11 +85,22 @@ function Entry:SetScrollMode() end -- the list scrolls whenever it is too long
 
 local Draw
 
-local function RefreshTicks()
+local function IsEnabled(entry)
+	if type(entry.isEnabled) == "function" then
+		return entry.isEnabled()
+	end
+	return entry.isEnabled
+end
+
+--- Updates which lines are ticked and which are grayed out.
+local function RefreshLines()
 	for _, line in ipairs(list.lines) do
 		if line:IsShown() then
 			local entry = line.entry
+			local isEnabled = IsEnabled(entry)
 			line.tick:SetShown(BOXES[entry.kind] ~= nil and entry.isSelected(entry.data) or false)
+			line.label:SetFontObject(isEnabled and "GameFontHighlight" or "GameFontDisable")
+			line:SetEnabled(isEnabled)
 		end
 	end
 end
@@ -117,7 +129,7 @@ local function OnClick(line)
 	else
 		entry.select(entry.data)
 		if entry.kind == "checkbox" then
-			RefreshTicks()
+			RefreshLines()
 		else
 			list:Hide()
 		end
@@ -159,7 +171,6 @@ local function SetLine(line, entry)
 	local box = BOXES[entry.kind]
 	line.entry = entry
 	line.label:SetText(entry.text)
-	line.label:SetFontObject(entry.isEnabled and "GameFontHighlight" or "GameFontDisable")
 	line.arrow:SetShown(#entry > 0)
 	line.box:SetShown(box ~= nil)
 	if box then
@@ -172,7 +183,6 @@ local function SetLine(line, entry)
 			line.tick:SetPoint("TOPLEFT", line.box, "TOPLEFT")
 		end
 	end
-	line:SetEnabled(entry.isEnabled)
 	line:Show()
 end
 
@@ -255,7 +265,7 @@ function Draw(leftSubmenu)
 		end
 	end
 
-	RefreshTicks()
+	RefreshLines()
 	local view = math.min(height, MAX_HEIGHT)
 	list.content:SetSize(width, height)
 	list.scroll:SetSize(width, view)

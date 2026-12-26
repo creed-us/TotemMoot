@@ -65,7 +65,7 @@ function TestOptions:testTheChimeOnThePage()
 	local rows, sounds = { slider }, nil
 	for _, list in ipairs({ page.dropdowns, page.buttons }) do
 		for _, row in ipairs(list) do
-			rows[#rows + 1] = row.parent and row or nil
+			rows[#rows + 1] = row.parent and row.parent.setting.name == "Play a Chime" and row or nil
 			sounds = row.setting and row.setting.name == "Sound" and row or sounds
 		end
 	end
@@ -73,7 +73,6 @@ function TestOptions:testTheChimeOnThePage()
 	for _, isOn in ipairs({ false, true }) do
 		ns.Options.Set("chime", isOn and "both" or "off")
 		for _, row in ipairs(rows) do
-			lu.assertEquals(row.parent.setting.name, "Play a Chime")
 			lu.assertEquals(row.isEnabled(), isOn)
 		end
 	end
@@ -195,7 +194,7 @@ function TestOptions:testEachTabHasItsOwnGearMenu()
 		return gear.titles, labels, gear.submenus
 	end
 	local titles, labels = Labels(1)
-	lu.assertEquals(titles, { "Moot Board", "Encounters", "Window" })
+	lu.assertEquals(titles, { "Moot Board", "Encounters", "Window", "Minimap Button", "Chat" })
 	lu.assertNotStrContains(table.concat(labels, "|"), "Trusted")
 	lu.assertStrContains(table.concat(labels, "|"), "Fill Recommended")
 
@@ -484,9 +483,118 @@ function TestOptions:testTheGearMenuHasTheChoicesToo()
 	ns.Window.ShowBoard()
 	local gear = TotemMootFrame.tabs[1].panel.options
 	gear:GenerateMenu()
-	local choices = gear.submenus["Minimap Button Opens"].options
+	local choices = gear.submenus["Opens"].options
 	choices[3].pick()
 	lu.assertEquals(ns.Options.Get("minimapTab"), "macros")
+end
+
+function TestOptions:testTheGearMenuHasGroups()
+	local _, ns = Start()
+	ns.Window.ShowBoard()
+	local gear = TotemMootFrame.tabs[1].panel.options
+	gear:GenerateMenu()
+	lu.assertEquals(gear.order, {
+		"# Moot Board",
+		"Group Totems by Effect",
+		"Hide Unlearned Totems",
+		"Recommendations by Group",
+		"Shift-Click for Own Choice",
+		"-",
+		"# Encounters",
+		"Select Next Boss After Kill",
+		"Fill Recommended",
+		"Ready Check Reminder >",
+		"-",
+		"# Window",
+		"slider",
+		"Remember Position",
+		"Lock Position",
+		"Create Macro",
+		"-",
+		"# Minimap Button",
+		"Show",
+		"Opens >",
+		"-",
+		"# Chat",
+		"Startup Message",
+		"-",
+		"Moot Options",
+	})
+end
+
+--- What the minimap button opens doesn't matter while it is hidden.
+function TestOptions:testOptionsOfAHiddenMinimapButtonAreGray()
+	local _, ns, page = Start()
+	ns.Window.ShowBoard()
+	local gear = TotemMootFrame.tabs[1].panel.options
+	gear:GenerateMenu()
+	local row
+	for _, dropdown in ipairs(page.dropdowns) do
+		row = dropdown.setting.name == "Opens" and dropdown or row
+	end
+	lu.assertEquals(row.parent.setting.name, "Show")
+	for _, isShown in ipairs({ false, true, false }) do
+		ns.Options.Set("minimapButton", isShown)
+		lu.assertEquals(gear.submenus["Opens"].enabled(), isShown, "also while the menu is open")
+		lu.assertEquals(row.isEnabled(), isShown)
+	end
+end
+
+function TestOptions:testTheSizeSliderInTheGearMenu()
+	local _, ns, page = Start({ options = { windowSize = 90 } })
+	ns.Window.ShowBoard()
+	local gear = TotemMootFrame.tabs[1].panel.options
+	gear:GenerateMenu()
+	local slider = gear.sliders[1]
+	slider:Draw()
+	lu.assertTrue(slider.isEnabled)
+	lu.assertEquals({ slider.low, slider.high, slider.step }, { 70, 140, 5 })
+	lu.assertEquals(slider:Text(), "Size: 90%")
+
+	slider:Drag(115)
+	lu.assertEquals(slider:Text(), "Size: 115%")
+	lu.assertEquals(TotemMootDB.options.windowSize, 115)
+	lu.assertEquals(TotemMootFrame:GetScale(), 1.15, "changes while the slider is dragged")
+	lu.assertEquals(page.settings.TOTEMMOOT_WINDOWSIZE:GetValue(), 115)
+
+	slider:Draw() -- the menu does this when another option is clicked
+	lu.assertEquals(slider.value, 115)
+	slider:Close()
+	slider:Drag(70)
+	lu.assertEquals(ns.Options.Get("windowSize"), 115)
+end
+
+--- Otherwise the slider would move away from the mouse.
+function TestOptions:testTheGearMenuStaysWhereItIsWhileTheWindowChangesItsSize()
+	local _, ns = Start()
+	ns.Window.ShowBoard()
+	local gear = TotemMootFrame.tabs[1].panel.options
+	gear.GetLeft, gear.GetTop, gear.GetWidth, gear.GetHeight =
+		function()
+			return 600
+		end, function()
+			return 400
+		end, function()
+			return 15
+		end, function()
+			return 16
+		end
+	ns.Options.Set("windowSize", 120)
+	gear:GenerateMenu()
+	local spot = gear.menuAnchor.relativeTo
+	lu.assertTrue(spot.parent == UIParent) -- a failing assertIs would print every connected frame
+	local function Where()
+		local _, relativeTo, relativePoint, x, y = spot:GetPoint()
+		lu.assertTrue(relativeTo == UIParent)
+		lu.assertEquals(relativePoint, "BOTTOMLEFT")
+		return { x, y, spot.width, spot.height }
+	end
+	lu.assertEquals(Where(), { 720, 480, 18, 19.2 })
+	gear.sliders[1]:Draw()
+	gear.sliders[1]:Drag(140)
+	lu.assertEquals(Where(), { 720, 480, 18, 19.2 })
+	gear:GenerateMenu()
+	lu.assertEquals(Where()[1], 840, "it follows the gear the next time")
 end
 
 function TestOptions:testSoundsTheGameLacksAreReset()

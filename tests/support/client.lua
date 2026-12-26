@@ -179,6 +179,9 @@ function M.NewWidget(parent)
 	function widget:OpenMenu() -- the game's own menu of a dropdown
 		self.opened = true
 	end
+	function widget:SetMenuAnchor(anchor)
+		self.menuAnchor = anchor
+	end
 	function widget:SetSelectionText(getText)
 		self.getText = getText
 	end
@@ -189,14 +192,28 @@ function M.NewWidget(parent)
 		self:GenerateMenu()
 	end
 	function widget:GenerateMenu()
-		self.options, self.titles = {}, {}
+		self.options, self.titles, self.sliders, self.order = {}, {}, {}, {}
 		self.generator(self, {
 			CreateTitle = function(_, text)
 				table.insert(self.titles, text)
+				table.insert(self.order, "# " .. text)
 			end,
-			CreateDivider = function() end,
+			CreateDivider = function()
+				table.insert(self.order, "-")
+			end,
+			CreateTemplate = function(_, template)
+				assert(template == "MinimalSliderWithSteppersTemplate")
+				local slider = M.NewMenuSlider()
+				table.insert(self.sliders, slider)
+				table.insert(self.order, "slider")
+				return slider
+			end,
+			SetEnabled = function(_, isEnabled) -- of a submenu
+				self.enabled = isEnabled
+			end,
 			SetScrollMode = function() end,
 			CreateButton = function(_, label, click)
+				table.insert(self.order, label .. (click and "" or " >"))
 				if click then
 					local option = {
 						label = label,
@@ -222,6 +239,7 @@ function M.NewWidget(parent)
 				return root
 			end,
 			CreateCheckbox = function(_, label, isSelected, select, data)
+				table.insert(self.order, label)
 				local option = {
 					label = label,
 					selected = isSelected(data),
@@ -265,6 +283,65 @@ function M.NewWidget(parent)
 			end
 		end,
 	})
+end
+
+--- An entry of a menu with the game's slider. The menu calls the initializers whenever it draws the entry, and the
+-- resetters when it closes. The game then uses the same frame in other menus.
+function M.NewMenuSlider()
+	local initializers, resetters, callbacks = {}, {}, {}
+	local slider = {}
+	local frame = {}
+
+	function slider:AddInitializer(initializer)
+		table.insert(initializers, initializer)
+	end
+	function slider:AddResetter(resetter)
+		table.insert(resetters, resetter)
+	end
+
+	function frame:SetEnabled(isEnabled)
+		slider.isEnabled = isEnabled
+	end
+	function frame:Init(value, low, high, steps, formatters)
+		slider.value, slider.low, slider.high, slider.step = value, low, high, (high - low) / steps
+		slider.format = formatters[MinimalSliderWithSteppersMixin.Label.Top]
+	end
+	function frame:RegisterCallback(event, callback, owner)
+		assert(event == "OnValueChanged")
+		callbacks[owner] = callback
+	end
+	function frame:UnregisterCallback(event, owner)
+		assert(event == "OnValueChanged")
+		callbacks[owner] = nil
+	end
+	function frame:Release()
+		slider.released = true
+	end
+
+	function slider:Draw()
+		for _, initializer in ipairs(initializers) do
+			local width, height = initializer(frame)
+			assert(width > 0 and height > 0, "the menu needs the size")
+		end
+	end
+	--- Drags the slider. Like in the game, the value isn't always exactly a whole number.
+	function slider:Drag(value)
+		self.value = value + 0.0000001
+		for owner, callback in pairs(callbacks) do
+			callback(owner, self.value)
+		end
+	end
+	function slider:Text()
+		return self.format(self.value)
+	end
+	function slider:Close()
+		for _, resetter in ipairs(resetters) do
+			resetter(frame)
+		end
+		assert(next(callbacks) == nil, "the next menu would change the option")
+		assert(self.released)
+	end
+	return slider
 end
 
 function M.New()
@@ -696,7 +773,12 @@ function M.New()
 			table.remove(client.sounds)
 		end
 	end
-	MinimalSliderWithSteppersMixin = { Label = { Right = 2 } }
+	MinimalSliderWithSteppersMixin = { Label = { Right = 2, Top = 3 }, Event = { OnValueChanged = "OnValueChanged" } }
+	AnchorUtil = {
+		CreateAnchor = function(_, relativeTo)
+			return { relativeTo = relativeTo }
+		end,
+	}
 	tContains = function(list, value)
 		for _, each in ipairs(list) do
 			if each == value then

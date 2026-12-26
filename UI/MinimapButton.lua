@@ -77,7 +77,7 @@ local function OpenMenu()
 		end
 		Options.AddPageButton(root)
 		root:CreateDivider()
-		root:CreateTitle(L.OPTION_minimapTab)
+		root:CreateTitle(L.MINIMAP_OPENS)
 		Options.AddChoices(root, "minimapTab")
 	end)
 end

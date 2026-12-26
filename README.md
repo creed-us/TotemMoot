@@ -35,10 +35,10 @@ Settings are under **Options > AddOns > Totem Moot** and on the gear buttons in 
 
 - **Ready Check Reminder:** Lists missing totems when a ready check starts.
 - **Play a Chime:** Plays a sound of your choice at ready checks, when a new problem comes up, or both. Never in combat.
-- **Show Minimap Button:** Its icon changes color when a basic totem is missing or the board has warnings.
+- **Minimap Button:** Its icon changes color when a basic totem is missing or the board has warnings.
 - **Select Next Boss After Kill:** Moves the board on to the next boss in the zone.
 
-Controller support is early and untested, so please report any problems.
+Controller support is still new, so please report any problems.
 
 ## Commands
 

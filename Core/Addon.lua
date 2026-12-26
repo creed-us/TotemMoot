@@ -3,10 +3,10 @@ local ADDON_NAME, ns = ...
 --- Startup, chat output and the /moot command.
 
 local L = ns.L
-local PREFIX = "|cff0070ddTotem Moot|r: "
+local NAME = "|cff0070ddTotem Moot|r"
 
 function ns.Print(message)
-	DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. message)
+	DEFAULT_CHAT_FRAME:AddMessage(NAME .. ": " .. message)
 end
 
 --- True if this character has macros and Call spells to manage. Read once at load, because the
@@ -104,6 +104,9 @@ local function OnLogin()
 	ns.Chime.Start()
 	if ns.isShaman then
 		ns.Apply.Start()
+	end
+	if ns.Options.Get("startupMessage") then
+		DEFAULT_CHAT_FRAME:AddMessage(L.LOADED:format(NAME))
 	end
 end
 ns.Events.On("PLAYER_LOGIN", OnLogin)

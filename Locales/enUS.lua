@@ -4,6 +4,7 @@ local _, ns = ...
 -- and doesn't raise an error.
 ns.L = setmetatable({
 	-- Chat
+	LOADED = "%s loaded. Type /moot to open the window.", -- the addon's name
 	STATUS_VERSION = "Version %s",
 	UPDATE_AVAILABLE = "Version %s is available.",
 	STATUS_GROUP_SOLO = "Not in a group.",
@@ -128,19 +129,16 @@ ns.L = setmetatable({
 	CHIME_KEYBOARD = "To enter a sound, switch to mouse and keyboard.",
 	CHIME_NOT_FOUND = 'The game has no sound "%s".\n\nEnter the ID or name of a sound kit, such as 8960 or READY_CHECK.',
 	PERCENT = "%d%%",
+	OPTION_VALUE = "%s: %s", -- an option and its value, such as Size: 100%
 
 	SECTION_window = "Window",
-	OPTION_windowSize = "Window Size",
+	OPTION_windowSize = "Size",
 	TIP_OPTION_windowSize = "Makes the window smaller or larger.",
-	OPTION_rememberPosition = "Remember Window Position",
+	OPTION_rememberPosition = "Remember Position",
 	TIP_OPTION_rememberPosition = "Opens the window where you last left it instead of in the center of the screen.",
-	OPTION_lockPosition = "Lock Window Position",
+	OPTION_lockPosition = "Lock Position",
 	TIP_OPTION_lockPosition = "Stops the window from being dragged. It also opens in the same place next time.",
-	OPTION_minimapButton = "Show Minimap Button",
-	TIP_OPTION_minimapButton = "The icon changes color when a basic totem is missing or the Moot Board has warnings.",
-	OPTION_minimapTab = "Minimap Button Opens",
-	TIP_OPTION_minimapTab = "The tab that opens when you click the minimap button.",
-	OPTION_openMacro = "Create Window Macro",
+	OPTION_openMacro = "Create Macro",
 	TIP_OPTION_openMacro = "Creates a macro that opens and closes this window, for your action bar.",
 	OPEN_MACRO_CREATE = "Create",
 	OPEN_MACRO_CREATED = 'Created the macro "Totem Moot". Add it to your action bar from the game\'s Macros window.',
@@ -148,6 +146,17 @@ ns.L = setmetatable({
 	OPEN_MACRO_COMBAT = "You can't create macros in combat.",
 	OPEN_MACRO_EDITING = "Save or close the macro you are editing first.",
 	OPEN_MACRO_FULL = "You have no room for another general macro.",
+
+	SECTION_minimap = "Minimap Button",
+	OPTION_minimapButton = "Show",
+	TIP_OPTION_minimapButton = "The icon changes color when a basic totem is missing or the Moot Board has warnings.",
+	OPTION_minimapTab = "Opens",
+	TIP_OPTION_minimapTab = "The tab that opens when you click the minimap button.",
+
+	SECTION_chat = "Chat",
+	OPTION_startupMessage = "Startup Message",
+	TIP_OPTION_startupMessage = "Shows a message in your chat window when the addon has loaded.",
+
 	MENU_BACK = "Back",
 	CHOICE_last = "Last Used Tab",
 	CHOICE_board = "Moot Board",
@@ -157,6 +166,7 @@ ns.L = setmetatable({
 	OPTIONS_COMBAT = "Not available in combat.",
 	OPTIONS_WINDOW = "Totems and Macros",
 	OPTIONS_WINDOW_BUTTON = "Open Totem Moot",
+	MINIMAP_OPENS = "Minimap Button Opens",
 	TIP_MINIMAP = "Click to open. Right-click for a menu. Drag to move.",
 	TIP_PREFERENCE = "Your preference",
 	TIP_BY_YOU = "By you",

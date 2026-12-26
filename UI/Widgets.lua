@@ -143,7 +143,19 @@ end
 function Widgets.NewGearButton(panel, tab)
 	local gear = CreateFrame("DropdownButton", nil, panel, "UIPanelIconDropdownButtonTemplate")
 	gear:SetPoint("TOPRIGHT", -15, -33)
-	ns.Menus.SetUp(gear, function(root)
+	-- The board's menu has the slider for the window's size. The menu belongs to a spot on the screen instead of the
+	-- gear, so that it doesn't move while the window changes its size.
+	local spot = CreateFrame("Frame", nil, UIParent)
+	gear:SetMenuAnchor(
+		AnchorUtil.CreateAnchor(gear.menuPoint, spot, gear.menuRelativePoint, gear.menuPointX, gear.menuPointY)
+	)
+	ns.Menus.SetUp(gear, function(root) -- also called whenever the menu is opened
+		local left, top = gear:GetLeft(), gear:GetTop()
+		if left and top then
+			local scale = gear:GetEffectiveScale() / UIParent:GetEffectiveScale()
+			spot:SetSize(gear:GetWidth() * scale, gear:GetHeight() * scale)
+			spot:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left * scale, top * scale)
+		end
 		ns.Options.FillMenu(root, tab)
 	end)
 	Widgets.SetTooltip(gear, function()
