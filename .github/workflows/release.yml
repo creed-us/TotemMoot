@@ -1,12 +1,13 @@
 name: Release
 
-# Runs when a version tag such as v1.0.0 or v1.0.0-rc1 is pushed. Tests the addon, then
+# Runs when a version tag such as v1.0.0 or 8.0.0-rc1 is pushed. Tests the addon, then
 # packages it and uploads it to GitHub and CurseForge. The CurseForge upload needs
 # X-Curse-Project-ID in the TOC and the CF_API_KEY secret.
 on:
     push:
         tags:
             - "v*"
+            - "[0-9]*"
 
 jobs:
     tests:

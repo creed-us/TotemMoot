@@ -10,3 +10,4 @@ ignore:
     - README.md
     - CHANGELOG.md
     - LICENSE
+    - Media/*.png
