@@ -336,8 +336,8 @@ local function NewHeading(parent)
 	return heading
 end
 
---- Returns the raid groups to list, in order. Groups without a shaman are included only when
--- group-only totems are shown per group, because those groups can't be covered.
+--- Returns the raid groups to list, in order. If `withEmpty` is true, groups without a shaman are
+-- included.
 local function GroupsToList(roster, withEmpty)
 	local groups, seen = {}, {}
 	for _, member in pairs(roster.members) do
@@ -354,6 +354,7 @@ end
 local function RefreshList(roster, found)
 	local list = panel.list
 	local rows, headings, y = 0, 0, 0
+	list.order = {}
 
 	local function AddRows(group)
 		local first = rows
@@ -365,6 +366,7 @@ local function RefreshList(roster, found)
 				row:SetPoint("TOPLEFT", 0, y)
 				RefreshRow(row, shaman, found[shaman.name])
 				row:Show()
+				table.insert(list.order, row)
 				y = y - ROW_HEIGHT
 			end
 		end
@@ -373,7 +375,10 @@ local function RefreshList(roster, found)
 
 	if roster.inRaid then
 		local perGroup = EncounterStrip.PerGroup()
-		for _, group in ipairs(GroupsToList(roster, #perGroup > 0)) do
+		-- This doesn't depend on the encounter, so that no groups disappear when another one, or none, is
+		-- selected. Without any shamans, there is a text in place of the list.
+		local withEmpty = #roster.shamans > 0 and Options.Get("totemsByGroup")
+		for _, group in ipairs(GroupsToList(roster, withEmpty)) do
 			headings = headings + 1
 			local heading = list.headings[headings] or NewHeading(list)
 			list.headings[headings] = heading
@@ -384,6 +389,7 @@ local function RefreshList(roster, found)
 			heading:SetPoint("TOPLEFT", 0, y)
 			heading.label:SetText(L.GROUP:format(group))
 			heading:Show()
+			table.insert(list.order, heading)
 			y = y - GROUP_HEIGHT
 			local hasShaman = AddRows(group) > 0
 			heading.note:SetText(hasShaman and "" or L.GROUP_NO_SHAMAN)
@@ -452,6 +458,27 @@ local function Refresh()
 	else
 		panel.latest:SetText("")
 	end
+	ns.Gamepad.Update()
+end
+
+--- Returns the lines of buttons for the D-pad; see UI/Gamepad.lua.
+local function GetLines()
+	local lines = {
+		{ panel.preview, panel.whisper, panel.options },
+		EncounterStrip.GetLine(),
+	}
+	for _, frame in ipairs(panel.list.order) do
+		local isHeading = frame.chips ~= nil
+		local line = { unpack(frame.chips or frame.cells) }
+		if not isHeading then
+			table.insert(line, 1, frame.nameArea)
+		end
+		line.scroll, line.sameColumnOnly = panel.scroll, isHeading
+		lines[#lines + 1] = line
+	end
+	local bulk = panel.bulk
+	lines[#lines + 1] = { panel.fill, bulk.fillOwn, bulk.clearOwn, bulk.unsetAll, panel.undo, panel.redo }
+	return lines
 end
 
 --- Turns the example raid on or off.
@@ -463,7 +490,7 @@ function Board.Create(window)
 	Options.OnChange("totemsByGroup", Group.NotifyChanged)
 	panel = CreateFrame("Frame", nil, window)
 	panel:SetScript("OnHide", ns.History.OnBoardClosed)
-	panel.Refresh = Refresh
+	panel.Refresh, panel.GetLines = Refresh, GetLines
 
 	local intro = Widgets.NewText(panel, "GameFontHighlightSmall", 70, -32, L.BOARD_INTRO)
 	intro:SetWidth(Board.WIDTH - 240)
@@ -478,6 +505,7 @@ function Board.Create(window)
 	panel.options = Widgets.NewGearButton(panel, "board")
 
 	panel.encounter = EncounterStrip.Create(panel, 12, STRIP_TOP, Board.WIDTH - 24)
+	panel.start = panel.encounter.picker
 
 	for column, element in ipairs(Totems.ELEMENTS) do
 		Widgets.NewText(
@@ -498,6 +526,7 @@ function Board.Create(window)
 	scroll:SetPoint("BOTTOMRIGHT", -SCROLL_BAR_SPACE, 5)
 	scroll.ScrollBar:SetHideIfUnscrollable(true)
 	ns.Gamepad.Skip(scroll.ScrollBar)
+	panel.scroll = scroll
 	panel.list = CreateFrame("Frame", nil, scroll)
 	panel.list:SetSize(LIST_WIDTH, 1)
 	panel.list.rows, panel.list.headings = {}, {}

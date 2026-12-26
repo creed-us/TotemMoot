@@ -366,8 +366,31 @@ function TestEncounters:testGroupOnlyTotemsCanGoBesideEachGroup()
 	lu.assertEquals(headings[1].chips[1].coverage.state, "missing")
 
 	Pick(ns, nil)
-	lu.assertEquals(Shown(headings[1]), {})
-	lu.assertFalse(headings[3].shown)
+	lu.assertEquals(Shown(headings[1]), {}, "all basic totems affect the whole raid")
+	lu.assertTrue(headings[3].shown, "the same groups are listed without an encounter")
+	lu.assertEquals(headings[3].note.text_, ns.L.GROUP_NO_SHAMAN)
+end
+
+function TestEncounters:testARaidWithoutShamansLooksTheSameWithAndWithoutAnEncounter()
+	local _, ns, strip = Open({
+		{ first = "Bran", surname = "Holt", class = "MAGE", rank = 2, group = 1 },
+		{ first = "Pal", surname = "Four", class = "PALADIN", group = 2 },
+	})
+	ns.Options.Set("totemsByGroup", true)
+	local panel = TotemMootFrame.tabs[1].panel
+	local function Check()
+		lu.assertEquals(panel.empty.text_, ns.L.BOARD_NO_SHAMANS)
+		for _, heading in ipairs(panel.list.headings) do
+			lu.assertFalse(heading.shown, "would be behind that text")
+		end
+		for _, key in ipairs({ "windfury", "graceofair", "strength" }) do
+			lu.assertEquals(Chip(strip, key).coverage.state, "missing")
+		end
+	end
+	Pick(ns, nil)
+	Check()
+	Pick(ns, 3349)
+	Check()
 end
 
 function TestEncounters:testASmallGroupHasNoHeadingsSoTheStripShowsEverything()

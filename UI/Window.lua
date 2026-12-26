@@ -3,7 +3,8 @@ local _, ns = ...
 --- The main window and its tabs. The window is created when it is first opened.
 --
 -- A tab is a module with WIDTH, HEIGHT (the same for all tabs) and Create(window). Create
--- returns a frame with a Refresh method. Only the visible tab is refreshed.
+-- returns a frame with a Refresh method. Only the visible tab is refreshed. For the D-pad, the frame also has
+-- GetLines, which is described in UI/Gamepad.lua, and `start`, the button to start on.
 
 local Window = {}
 ns.Window = Window
@@ -99,6 +100,24 @@ local function CreateTabButtons()
 	PanelTemplates_SetNumTabs(window, #tabs) -- also positions every tab after the first
 end
 
+--- Returns the lines of buttons for the D-pad; see UI/Gamepad.lua.
+local function GetLines()
+	local lines, tabButtons = { { window.CloseButton } }, {}
+	for _, line in ipairs(tabs[window.current].panel.GetLines()) do
+		lines[#lines + 1] = line
+	end
+	for index, tab in ipairs(tabs) do
+		tabButtons[index] = tab.button
+	end
+	lines[#lines + 1] = tabButtons
+	return lines
+end
+
+--- Gives the D-pad to the window. Returns true if it didn't have it before and has it now.
+local function Focus()
+	return Gamepad.Focus(host, tabs[window.current].panel.start)
+end
+
 local function CreateWindow()
 	tabs = { { label = L.TAB_BOARD, module = ns.Board } }
 	if ns.isShaman then
@@ -107,7 +126,7 @@ local function CreateWindow()
 
 	host = Gamepad.NewHost(false, function()
 		window:Hide()
-	end)
+	end, GetLines)
 	window = CreateFrame("Frame", "TotemMootFrame", host, "PortraitFrameTemplate")
 	window:Hide()
 	local scale = ns.Options.Get("windowSize") / 100
@@ -177,7 +196,7 @@ function Window.Open(tab)
 		window:SetPoint("CENTER")
 	end
 	window:Show()
-	Gamepad.Focus(host)
+	Focus()
 end
 
 --- Closes the window if it is open. Otherwise opens it; see Window.Open. If the window has lost the
@@ -185,7 +204,7 @@ end
 function Window.Toggle(tab)
 	if not window or not window:IsShown() then
 		Window.Open(tab)
-	elseif not Gamepad.Focus(host) then
+	elseif not Focus() then
 		window:Hide()
 	end
 end

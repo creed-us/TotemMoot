@@ -13,8 +13,11 @@ ns.Gamepad = Gamepad
 
 local Events = ns.Events
 
+local SCROLL_MARGIN = 44 -- keeps the line above or below in view too, also in the next raid group
+
 local registered = {} -- array of hosts, the most recent last
 local marks = {} -- array of { frame, mark }, for frames that haven't been marked yet
+local targets = setmetatable({}, { __mode = "k" }) -- [frame] = { [direction] = what the game was told }
 
 --- True while the game shows its interface for controllers.
 function Gamepad.IsOn()
@@ -53,15 +56,138 @@ function Gamepad.StopAt(frame)
 	end)
 end
 
+-------------------------------------------------------------------------------
+-- Lines of buttons
+-------------------------------------------------------------------------------
+
+-- The game moves the D-pad to the button with the nearest center that is roughly in the direction pressed. Where
+-- wide and narrow buttons are close together, that one is often in another line. A host can therefore have a
+-- function that returns its lines of buttons, and the game is told where each direction leads.
+--
+-- The lines are in order from top to bottom. Each is an array of frames from left to right. Frames that aren't
+-- visible are left out. A line can also have these fields:
+--
+--   scroll          the scroll frame it is in
+--   sameColumnOnly  true if the D-pad passes over the line unless one of its buttons is right above or below
+--   right           the frame to the right of the last one, if that is in another line
+
+--- Returns the lines with visible frames only.
+local function VisibleLines(host)
+	local lines = {}
+	for _, all in ipairs(host.getLines()) do
+		local line = { scroll = all.scroll, sameColumnOnly = all.sameColumnOnly, right = all.right }
+		for _, frame in ipairs(all) do
+			if frame:IsVisible() and frame:GetLeft() then
+				line[#line + 1] = frame
+			end
+		end
+		if #line > 0 then
+			lines[#lines + 1] = line
+		end
+	end
+	return lines
+end
+
+--- Returns the frame in a line that is above or below most of `button`. If there is none, returns the one closest
+-- to being so, or nil if the line is only for the same column.
+local function InLine(line, button)
+	local found, most
+	for _, frame in ipairs(line) do
+		-- The width that both have in common. If it is negative, it is the gap between them.
+		local shared = math.min(frame:GetRight(), button:GetRight()) - math.max(frame:GetLeft(), button:GetLeft())
+		if not most or shared > most then
+			found, most = frame, shared
+		end
+	end
+	return (most > 0 or not line.sameColumnOnly) and found or nil
+end
+
+--- Tells the game where a direction leads from a frame. If `target` is true, the D-pad stays there.
+local function SetTarget(frame, direction, target)
+	targets[frame] = targets[frame] or {}
+	if targets[frame][direction] ~= target then
+		targets[frame][direction] = target
+		SmartNavigation_AddJumpNavigationOverride(frame, SMART_NAV_INPUT_DIRECTION[direction], target)
+	end
+end
+
+--- Tells the game where all directions lead from a button. Returns the button's line, or nil if it isn't in one.
+local function SetTargets(host, button)
+	local lines = VisibleLines(host)
+	local row, column
+	for index, line in ipairs(lines) do
+		for position, frame in ipairs(line) do
+			if frame == button then
+				row, column = index, position
+			end
+		end
+	end
+	if not row then
+		return nil
+	end
+	local function Find(step)
+		local index, found = row + step, nil
+		while lines[index] and not found do
+			found = InLine(lines[index], button)
+			index = index + step
+		end
+		return found or true
+	end
+	local line = lines[row]
+	SetTarget(button, "UP", Find(-1))
+	SetTarget(button, "DOWN", Find(1))
+	SetTarget(button, "LEFT", line[column - 1] or true)
+	SetTarget(button, "RIGHT", line[column + 1] or line.right or true)
+	return line
+end
+
+--- The game only scrolls when it chooses the button itself.
+local function ScrollIntoView(scroll, button)
+	local above = button:GetTop() + SCROLL_MARGIN - scroll:GetTop()
+	local below = scroll:GetBottom() + SCROLL_MARGIN - button:GetBottom()
+	if above > 0 or below > 0 then
+		scroll:UpdateScrollChildRect() -- the height of the list may just have changed
+		local offset = scroll:GetVerticalScroll() + (above > 0 and -above or below)
+		scroll:SetVerticalScroll(math.max(0, math.min(offset, scroll:GetVerticalScrollRange())))
+	end
+end
+
+--- Call this after buttons were shown, hidden or moved.
+function Gamepad.Update()
+	if IsAllowed() then
+		for _, host in ipairs(registered) do
+			if host.getLines and host.current then
+				SetTargets(host, host.current)
+			end
+		end
+	end
+end
+
+-------------------------------------------------------------------------------
+-- Hosts
+-------------------------------------------------------------------------------
+
 --- Creates a host. The window or panel must be created as its child. `close` is called when the player
--- presses B. When a panel closes, the D-pad returns to where it was before.
-function Gamepad.NewHost(isPanel, close)
+-- presses B. When a panel closes, the D-pad returns to where it was before. `getLines` is optional, and returns the
+-- lines of buttons.
+function Gamepad.NewHost(isPanel, close, getLines)
 	local host = CreateFrame("Frame", nil, UIParent)
 	host:SetAllPoints()
 	host.isPanel = isPanel
-	host.SmartNavigationCloseHandler = function() -- the game looks for this name
+	host.getLines = getLines
+	-- The game looks for these two names.
+	host.SmartNavigationCloseHandler = function()
 		close()
 		return true
+	end
+	host.SmartNavigationOnSelect = function(_, button)
+		host.current = button
+		if getLines and IsAllowed() then
+			local line = SetTargets(host, button)
+			if line and line.scroll then
+				ScrollIntoView(line.scroll, button)
+			end
+		end
 	end
 	return host
 end

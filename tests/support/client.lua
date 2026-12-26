@@ -4,6 +4,8 @@
 -- client.New() resets all stubbed globals and returns the client's state. Specs change that
 -- state (client.inCombat = true), fire events and run timers themselves.
 
+local Layout = require("layout")
+
 local M = {}
 
 --- Returns the .lua files listed in a TOC, in order, with forward slashes.
@@ -94,12 +96,7 @@ function M.NewWidget(parent)
 		self:SetShown(false)
 	end
 
-	function widget:SetPoint(...)
-		self.point = { ... }
-	end
-	function widget:GetPoint()
-		return unpack(self.point or {})
-	end
+	Layout.AddTo(widget)
 	function widget:GetParent()
 		return self.parent
 	end
@@ -117,6 +114,7 @@ function M.NewWidget(parent)
 	end
 	function widget:SetText(text)
 		self.text_ = text
+		Layout.Forget()
 	end
 	function widget:GetText()
 		return self.text_
@@ -129,6 +127,7 @@ function M.NewWidget(parent)
 	end
 	function widget:SetSize(width, height)
 		self.width, self.height = width, height
+		Layout.Forget()
 	end
 	function widget:SetScale(scale)
 		self.scale = scale
@@ -141,9 +140,11 @@ function M.NewWidget(parent)
 	end
 	function widget:SetHeight(height)
 		self.height = height
+		Layout.Forget()
 	end
 	function widget:SetWidth(width)
 		self.width = width
+		Layout.Forget()
 	end
 	function widget:Play()
 		self.plays = (self.plays or 0) + 1
@@ -161,6 +162,9 @@ function M.NewWidget(parent)
 		self.highlighted = false
 	end
 	function widget:SetVerticalScroll(offset)
+		if offset ~= self:GetVerticalScroll() then
+			Layout.Forget()
+		end
 		self.scroll = offset
 	end
 	function widget:GetVerticalScroll()
@@ -251,8 +255,10 @@ function M.NewWidget(parent)
 	return setmetatable(widget, {
 		__index = function(_, key)
 			if key:match("^Create") or key:match("^Get.*Texture$") then
-				return function()
-					return M.NewWidget()
+				return function(owner)
+					local region = M.NewWidget()
+					region.parent = owner -- it has no scripts, so the owner doesn't list it as a child
+					return region
 				end
 			elseif key:match("^%u") then
 				return function() end
@@ -279,8 +285,16 @@ function M.New()
 		return t
 	end
 
-	CreateFrame = function(_, name, parent)
+	CreateFrame = function(kind, name, parent, template)
 		local frame = M.NewWidget(parent)
+		frame.kind = kind
+		frame:SetSize(unpack(Layout.TEMPLATE_SIZES[template] or {}))
+		if template == "PortraitFrameTemplate" then
+			frame.CloseButton = CreateFrame("Button", nil, frame, "UIPanelCloseButtonDefaultAnchors")
+		elseif template == "UIPanelCloseButtonDefaultAnchors" then
+			frame:SetSize(28, 28)
+			frame:SetPoint("TOPRIGHT", 0, 3)
+		end
 		client.frames[#client.frames + 1] = frame
 		if name then
 			_G[name] = frame
@@ -647,7 +661,11 @@ function M.New()
 		client.popup = { which = which, text1 = text1, text2 = text2, data = data }
 	end
 	UISpecialFrames = {}
-	PanelTemplates_SetNumTabs = function() end
+	PanelTemplates_SetNumTabs = function(_, count)
+		for index = 2, count do
+			_G["TotemMootFrameTab" .. index]:SetPoint("LEFT", _G["TotemMootFrameTab" .. index - 1], "RIGHT", 3, 0)
+		end
+	end
 	PanelTemplates_SetTab = function() end
 	MenuUtil = {
 		CreateContextMenu = function(owner, generator)
@@ -695,20 +713,33 @@ function M.New()
 	end
 
 	-- The game's controller interface. client.gamepad turns it on. client.focus is the frame with the
-	-- D-pad, client.selected the button it was moved to, and client.shownFrames the registered frames. As in
+	-- D-pad, client.selected the button it is on, and client.shownFrames the registered frames. As in
 	-- the game, nothing can be registered in combat.
 	client.gamepad, client.restricted = false, false
 	client.shownFrames, client.skipped, client.stops = {}, {}, {}
-	local returnTo = {}
+	local returnTo, lastSelected = {}, {}
 	local function Check()
 		assert(client.gamepad, "called without a controller")
 		assert(not client.restricted, "blocked in combat")
+	end
+	local function Select(button)
+		client.selected = button
+		if button and client.focus.SmartNavigationOnSelect then
+			client.focus.SmartNavigationOnSelect(client.focus, button)
+		end
+	end
+	local function SetFocus(frame)
+		if client.focus then
+			lastSelected[client.focus] = client.selected
+		end
+		client.focus = frame
+		Select(frame and lastSelected[frame] or nil)
 	end
 	local function Show(frame)
 		Check()
 		assert(not tContains(client.shownFrames, frame), "registered twice")
 		table.insert(client.shownFrames, frame)
-		client.focus, client.selected = frame, nil
+		SetFocus(frame)
 	end
 	local function Hide(frame)
 		Check()
@@ -718,9 +749,9 @@ function M.New()
 			end
 		end
 		if client.focus == frame then
-			client.focus, client.selected = returnTo[frame] or client.shownFrames[1], nil
+			SetFocus(returnTo[frame] or client.shownFrames[1])
 		end
-		returnTo[frame] = nil
+		returnTo[frame], lastSelected[frame] = nil, nil
 	end
 	InputUtil = {
 		IsGamepadUIEnabled = function()
@@ -754,7 +785,7 @@ function M.New()
 		SetTargetButtonForFrame = function(_, frame, button)
 			Check()
 			if client.focus == frame then
-				client.selected = button
+				Select(button)
 			end
 		end,
 		RemovePanelInfo = function()
@@ -768,6 +799,74 @@ function M.New()
 	SmartNavigation_MarkFrameFocusable = function(frame)
 		Check()
 		client.stops[frame] = true
+	end
+	SMART_NAV_INPUT_DIRECTION = {
+		UP = { x = 0, y = 1 },
+		DOWN = { x = 0, y = -1 },
+		LEFT = { x = -1, y = 0 },
+		RIGHT = { x = 1, y = 0 },
+	}
+	SmartNavigation_AddJumpNavigationOverride = function(button, direction, target)
+		Check()
+		button.jumps = button.jumps or {}
+		button.jumps[assert(direction)] = target
+	end
+
+	--- Returns the frames in `frame` that the D-pad can stop at, and the scroll frame each of them is in.
+	function client:Stops(frame, scroll, found, scrolls)
+		found, scrolls = found or {}, scrolls or {}
+		if frame.kind == "ScrollFrame" then
+			scroll = frame
+		end
+		for _, child in ipairs(frame.children) do
+			if child.shown and not self.skipped[child] then
+				if (child.kind or ""):find("Button$") or child.kind == "EditBox" or self.stops[child] then
+					found[#found + 1], scrolls[child] = child, scroll
+				end
+				self:Stops(child, scroll, found, scrolls)
+			end
+		end
+		return found, scrolls
+	end
+
+	--- Presses the D-pad: "UP", "DOWN", "LEFT" or "RIGHT". Returns the button it is on afterwards. The game
+	-- goes where the addon told it to. Otherwise it goes to the button with the nearest center that is at most 45
+	-- degrees off, and only considers what isn't scrolled out of view.
+	function client:Press(name)
+		local direction = SMART_NAV_INPUT_DIRECTION[name]
+		local jump = self.selected.jumps and self.selected.jumps[direction]
+		if jump == true then
+			return self.selected
+		elseif jump and jump:IsVisible() then
+			Select(jump)
+			return jump
+		end
+		local x, y = self.selected:GetCenter()
+		local nearest, shortest
+		local stops, scrolls = self:Stops(self.focus)
+		for _, button in ipairs(stops) do
+			local otherX, otherY = button:GetCenter()
+			assert(otherX, "has no position")
+			local scroll = scrolls[button]
+			local isInView = not scroll or otherY < scroll:GetTop() and otherY > scroll:GetBottom()
+			local dx, dy = otherX - x, otherY - y
+			local along, off = dx * direction.x + dy * direction.y, math.abs(dx * direction.y - dy * direction.x)
+			local distance = dx * dx + dy * dy
+			if along > 0 and off <= along and isInView and (not shortest or distance < shortest) then
+				nearest, shortest = button, distance
+			end
+		end
+		if nearest then
+			local scroll = scrolls[nearest]
+			if scroll then -- to the middle
+				local offset = scroll:GetVerticalScroll()
+					+ select(2, scroll:GetCenter())
+					- select(2, nearest:GetCenter())
+				scroll:SetVerticalScroll(math.max(0, math.min(offset, scroll:GetVerticalScrollRange())))
+			end
+			Select(nearest)
+		end
+		return self.selected
 	end
 	function client:StartCombat()
 		self:Fire("ADDON_RESTRICTION_STATE_CHANGED", 0, 1)

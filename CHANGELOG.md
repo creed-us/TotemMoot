@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Fixed groups without a shaman disappearing from the Moot Board when no encounter was selected.
+- In a raid without shamans, the basic totems are now shown above the board when no encounter is selected.
+- With a controller:
+  - The D-pad now follows the rows and columns. It no longer jumps from the board to the buttons around it, or skips rows.
+  - The board scrolls along with the D-pad.
+  - The window starts on the encounter button or the first totem, instead of the close button.
+
 ## 1.0.0
 
 - New logo: the four totems, circled by spirits.

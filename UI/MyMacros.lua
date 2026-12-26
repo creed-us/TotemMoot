@@ -497,6 +497,32 @@ local function Refresh()
 	else
 		panel.footer:SetText("")
 	end
+	ns.Gamepad.Update()
+end
+
+--- Returns the lines of buttons for the D-pad; see UI/Gamepad.lua.
+local function GetLines()
+	local lines = { { panel.options } }
+	for _, row in ipairs(panel.rows) do
+		lines[#lines + 1] = {
+			row.up,
+			row.dropdown,
+			row.difference,
+			row.inSequence,
+			row.locked,
+			row.manage,
+			row.macro,
+			row.status.fix,
+		}
+		lines[#lines + 1] = { row.down, sameColumnOnly = true, right = row.dropdown } -- below the other arrow
+	end
+	local sequence, call, follow = panel.sequence, panel.call, panel.follow
+	lines[#lines + 1] = { sequence.manage, sequence.macro, sequence.reset, sequence.status.fix }
+	lines[#lines + 1] = { call.page, call.status.fix }
+	lines[#lines + 1] = { follow.inRaid }
+	lines[#lines + 1] = { follow.inGroup }
+	lines[#lines + 1] = { panel.pause }
+	return lines
 end
 
 -- Changing the action bar page fires one event per slot. Redraw once for all of them.
@@ -534,7 +560,7 @@ end
 function MyMacros.Create(window)
 	panel = CreateFrame("Frame", nil, window)
 	panel:Hide()
-	panel.Refresh = Refresh
+	panel.Refresh, panel.GetLines = Refresh, GetLines
 
 	local intro = NewText(panel, "GameFontHighlightSmall", 70, -32, L.INTRO)
 	intro:SetWidth(WIDTH - 112)
@@ -556,6 +582,7 @@ function MyMacros.Create(window)
 	for position = 1, #Totems.ELEMENTS do
 		panel.rows[position] = NewElementRow(panel, position)
 	end
+	panel.start = panel.rows[1].dropdown
 	panel.sequence = NewSequenceRow(panel)
 	panel.call = NewCallRow(panel)
 	panel.follow = NewFollowRow(panel)

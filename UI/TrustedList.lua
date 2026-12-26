@@ -160,16 +160,30 @@ function TrustedList.Refresh()
 	end
 	window.list:SetHeight(math.max(1, count * LINE_HEIGHT))
 	window.empty:SetShown(count == 0)
+	Gamepad.Update()
 end
 
 -------------------------------------------------------------------------------
 -- The window
 -------------------------------------------------------------------------------
 
+--- Returns the lines of buttons for the D-pad; see UI/Gamepad.lua.
+local function GetLines()
+	local lines = {
+		{ window.close },
+		{ window.input },
+		{ window.addPlayer, window.addGuild, window.fromGroup },
+	}
+	for _, line in ipairs(window.list.lines) do
+		lines[#lines + 1] = { line.remove, scroll = window.scroll }
+	end
+	return lines
+end
+
 local function CreateWindow()
 	host = Gamepad.NewHost(true, function()
 		window:Hide()
-	end)
+	end, GetLines)
 	window = CreateFrame("Frame", "TotemMootTrustedFrame", host, "DefaultPanelTemplate")
 	window:Hide()
 	window:SetFrameStrata("DIALOG") -- above the Moot Board and the game's options
@@ -187,7 +201,7 @@ local function CreateWindow()
 		self:StopMovingOrSizing()
 		self:SetUserPlaced(false) -- otherwise the game may restore the position by itself
 	end)
-	CreateFrame("Button", nil, window, "UIPanelCloseButtonDefaultAnchors")
+	window.close = CreateFrame("Button", nil, window, "UIPanelCloseButtonDefaultAnchors")
 	table.insert(UISpecialFrames, "TotemMootTrustedFrame") -- lets Escape close the window
 
 	Widgets.NewText(window, "GameFontHighlightSmall", MARGIN, -34, L.TRUSTED_INTRO):SetWidth(WIDTH - 2 * MARGIN)
@@ -223,6 +237,7 @@ local function CreateWindow()
 	scroll:SetPoint("BOTTOMRIGHT", -24, 5)
 	scroll.ScrollBar:SetHideIfUnscrollable(true)
 	Gamepad.Skip(scroll.ScrollBar)
+	window.scroll = scroll
 	window.list = CreateFrame("Frame", nil, scroll)
 	window.list:SetSize(WIDTH - 60, 1)
 	window.list.lines = {}

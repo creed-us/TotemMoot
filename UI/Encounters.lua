@@ -82,9 +82,8 @@ end
 -- in the encounter bar.
 function EncounterStrip.PerGroup()
 	local list = {}
-	local encounter = Selected()
-	if encounter and ns.Options.Get("totemsByGroup") and Group.Shown().roster.inRaid then
-		for _, advice in ipairs(Encounters.Advice(encounter)) do
+	if ns.Options.Get("totemsByGroup") and Group.Shown().roster.inRaid then
+		for _, advice in ipairs(Encounters.Advice(Selected())) do
 			if Encounters.IsPerGroup(advice) then
 				list[#list + 1] = advice
 			end
@@ -417,7 +416,8 @@ end
 local function RefreshChips(encounter)
 	local perGroup = #EncounterStrip.PerGroup() > 0
 	local count, x, previous = 0, CHIPS_LEFT, nil
-	local isEmpty = not encounter and #Group.Shown().roster.shamans == 0
+	local roster = Group.Shown().roster
+	local isEmpty = not encounter and not roster.inRaid and #roster.shamans == 0
 	for _, advice in ipairs(isEmpty and {} or Encounters.Advice(encounter)) do
 		if not (perGroup and Encounters.IsPerGroup(advice)) then
 			count = count + 1
@@ -784,6 +784,13 @@ local function NewArrow(template)
 		Select(self.id or nil)
 	end)
 	return arrow
+end
+
+--- Returns the bar's buttons from left to right, for the D-pad.
+function EncounterStrip.GetLine()
+	local line = { strip.back, strip.picker, strip.forward, unpack(strip.chips) }
+	line[#line + 1] = strip.info
+	return line
 end
 
 function EncounterStrip.Create(parent, x, y, width)

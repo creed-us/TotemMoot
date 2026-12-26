@@ -417,3 +417,238 @@ function TestGamepad:testAMacroIconStaysOutOfTheCursor()
 	Click(icon)
 	lu.assertEquals(self.c.pickedUp, "Moot Earth")
 end
+
+-------------------------------------------------------------------------------
+-- Moving between buttons
+-------------------------------------------------------------------------------
+
+local OPPOSITE = { UP = "DOWN", DOWN = "UP", LEFT = "RIGHT", RIGHT = "LEFT" }
+
+function TestGamepad:Select(button)
+	SmartNavigation:SetTargetButtonForFrame(self.c.focus, button)
+end
+
+--- Chooses an encounter from the list, or none. The D-pad is back on the same button afterwards.
+function TestGamepad:PickEncounter(id)
+	local strip = self.board.encounter
+	Click(strip.picker)
+	for _, line in ipairs(strip.popup.list.lines) do
+		if line.shown and line.id == id then
+			Click(line)
+			return
+		end
+	end
+	error("not in the list")
+end
+
+--- Presses the D-pad several times and returns the button it is on.
+function TestGamepad:Press(...)
+	for _, direction in ipairs({ ... }) do
+		self.c:Press(direction)
+	end
+	return self.c.selected
+end
+
+--- Goes to every button in the window that has the D-pad, tries all directions from there, and checks that the
+-- D-pad follows the lines. `lineOf[button]` can be set to a line's name for buttons that are in a line, but not at the
+-- same height as its other buttons.
+function TestGamepad:CheckEveryMove(lineOf)
+	local stops, scrolls = self.c:Stops(self.c.focus)
+	local moves, reached, queue = {}, {}, {}
+	local _, list = next(scrolls) -- there is one list at most
+
+	-- The edges as if the whole list were in view and pushed down what is below it.
+	local edges = {}
+	for _, button in ipairs(stops) do
+		local down = 0
+		if scrolls[button] then
+			down = list:GetVerticalScroll()
+		elseif list and button:GetTop() < list:GetBottom() then
+			down = list:GetVerticalScrollRange()
+		end
+		edges[button] = { button:GetLeft(), button:GetRight(), button:GetTop() - down, button:GetBottom() - down }
+	end
+	local function Edges(button)
+		return unpack(edges[button])
+	end
+	local function Overlap(a, b)
+		local left, right = Edges(a)
+		local otherLeft, otherRight = Edges(b)
+		return left < otherRight and otherLeft < right
+	end
+
+	for _, button in ipairs(stops) do
+		moves[button] = {}
+		for direction in pairs(OPPOSITE) do
+			self:Select(button)
+			lu.assertNotNil(button.jumps and button.jumps[SMART_NAV_INPUT_DIRECTION[direction]], "is in a line")
+			moves[button][direction] = self:Press(direction)
+
+			local scroll = scrolls[self.c.selected]
+			if scroll then
+				lu.assertTrue(self.c.selected:GetTop() <= scroll:GetTop() + 0.01, "in view")
+				lu.assertTrue(self.c.selected:GetBottom() >= scroll:GetBottom() - 0.01, "in view")
+			end
+		end
+	end
+
+	for _, button in ipairs(stops) do
+		local left, right, top, bottom = Edges(button)
+		for direction, to in pairs(moves[button]) do
+			local toLeft, toRight, toTop, toBottom = Edges(to)
+			if to == button then
+				-- There is nothing further in this direction.
+			elseif direction == "LEFT" or direction == "RIGHT" then
+				local isLevel = math.abs((toTop + toBottom) - (top + bottom)) < 8
+				lu.assertTrue(isLevel or lineOf ~= nil and lineOf[to] == lineOf[button], "stays in its line")
+				lu.assertTrue(direction == "LEFT" and toRight <= left or direction == "RIGHT" and toLeft >= right)
+				Same(lineOf and lineOf[button] and button or moves[to][OPPOSITE[direction]], button, "and back")
+			else
+				local first, second = button, to
+				if direction == "UP" then
+					first, second = to, button
+				end
+				local _, _, _, firstBottom = Edges(first)
+				local _, _, secondTop = Edges(second)
+				lu.assertTrue(secondTop < firstBottom + 4, "goes up or down")
+				for _, other in ipairs(stops) do
+					local _, _, otherTop, otherBottom = Edges(other)
+					if otherTop <= firstBottom and otherBottom >= secondTop then
+						lu.assertFalse(Overlap(button, other), "passes over a button right above or below")
+					end
+				end
+			end
+		end
+	end
+
+	queue[1] = self.start
+	reached[self.start] = true
+	while #queue > 0 do
+		for _, to in pairs(moves[table.remove(queue)]) do
+			if not reached[to] then
+				reached[to] = true
+				queue[#queue + 1] = to
+			end
+		end
+	end
+	for _, button in ipairs(stops) do
+		lu.assertTrue(reached[button], "can be reached")
+	end
+	return #stops
+end
+
+function TestGamepad:testStartsOnAUsefulButton()
+	self:Open()
+	Same(self.c.selected, self.board.encounter.picker)
+	self.ns.Window.Toggle()
+	self.ns.Window.Open("macros")
+	self.macros = TotemMootFrame.tabs[2].panel
+	Same(self.c.selected, self.macros.rows[1].dropdown)
+end
+
+function TestGamepad:testTheDPadFollowsTheLinesOfTheBoard()
+	self:Open()
+	self.ns.Board.TogglePreview()
+	self.start = self.board.encounter.picker
+	local ids = { false, 3349, ONYXIA }
+	for id, encounter in pairs(self.ns.Encounters.byId) do
+		if encounter.situational then -- with the information icon
+			ids[4] = id
+		end
+	end
+	for _, id in ipairs(ids) do
+		self:PickEncounter(id or nil)
+		lu.assertTrue(self:CheckEveryMove() > 50)
+	end
+	self.ns.Options.Set("totemsByGroup", false)
+	self:CheckEveryMove()
+	self.ns.Board.TogglePreview()
+	self:CheckEveryMove()
+end
+
+function TestGamepad:testTheDPadFollowsTheLinesOfMyMacros()
+	self:Open("macros")
+	self.start = self.macros.rows[1].dropdown
+	local lineOf = {}
+	for _, row in ipairs(self.macros.rows) do
+		lineOf[row.up], lineOf[row.down], lineOf[row.dropdown] = row, row, row
+	end
+	self:CheckEveryMove(lineOf)
+	for _, row in ipairs(self.macros.rows) do
+		row.manage:SetChecked(true)
+		Click(row.manage)
+	end
+	self.c.macros = {} -- so that every row has a button to create its macro again
+	self.c:Fire("UPDATE_MACROS")
+	self.c:RunTimers()
+	self:CheckEveryMove(lineOf)
+
+	self:Select(self.macros.rows[2].up)
+	Same(self:Press("DOWN"), self.macros.rows[2].down)
+	Same(self:Press("RIGHT"), self.macros.rows[2].dropdown)
+	Same(self:Press("LEFT"), self.macros.rows[2].up)
+end
+
+function TestGamepad:testTheDPadFollowsTheLinesOfTheTrustedList()
+	self:Open("macros")
+	for index = 1, 30 do
+		self.ns.Trust.SetListed("players", ("Player%02d Name"):format(index), true)
+	end
+	self.ns.TrustedList.Toggle()
+	self.start = TotemMootTrustedFrame.fromGroup
+	Same(self.c.selected, self.start)
+	lu.assertEquals(self:CheckEveryMove(), 35)
+end
+
+--- These are the moves that went wrong when the game chose the button.
+function TestGamepad:testColumnsAndTheButtonsBelowTheBoard()
+	self:Open()
+	self.ns.Board.TogglePreview()
+	local list, bulk = self.board.list, self.board.bulk
+	local count = 0
+	for _, row in ipairs(list.rows) do
+		count = count + (row.shown and 1 or 0)
+	end
+	self:Select(list.rows[1].cells[1])
+	for index = 2, count do
+		Same(self:Press("DOWN"), list.rows[index].cells[1], "stays in the column, past the group headings")
+	end
+	Same(self:Press("RIGHT"), list.rows[count].cells[2], "not a button below the board")
+	Same(self:Press("LEFT", "LEFT"), list.rows[count].nameArea)
+	Same(self:Press("DOWN"), self.board.fill)
+	Same(self:Press("RIGHT"), bulk.fillOwn)
+	Same(self:Press("UP"), list.rows[count].cells[1])
+	Same(self:Press("DOWN", "DOWN"), TotemMootFrame.tabs[2].button)
+
+	self:Select(self.board.encounter.back)
+	Same(self:Press("DOWN"), list.rows[1].nameArea, "the first row, although the list was scrolled down")
+	Same(self:Press("UP"), self.board.encounter.picker, "above most of the name")
+end
+
+--- The board changes while the player stays on a button, for example with the arrows for the encounter.
+function TestGamepad:testMovesAreUpdatedWhenTheBoardChanges()
+	self:Open()
+	local strip = self.board.encounter
+	self:Select(strip.forward)
+	self:PickEncounter(3349)
+	local last = strip.chips[3]
+	lu.assertTrue(strip.chips[4].shown)
+	self:Select(last)
+	Same(self:Press("RIGHT"), strip.chips[4])
+	self:Select(last)
+	self:PickEncounter(nil)
+	lu.assertFalse(strip.chips[4].shown)
+	Same(self:Press("RIGHT"), last)
+end
+
+function TestGamepad:testNothingIsSetInCombat()
+	self:Open()
+	self:Select(self:Slot(1, "air"))
+	self.c:StartCombat()
+	self.ns.Settings.account.encounter = 3349
+	self.ns.Group.NotifyChanged() -- redraws the board; the simulated client raises an error for each blocked call
+	self.ns.Window.Open("macros")
+	self.c:EndCombat()
+	self.ns.Window.Toggle()
+	Same(self.c.focus, self.host)
+end
